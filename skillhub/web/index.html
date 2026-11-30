@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="hub-csrf" content="{{HUB_CSRF}}">
+  <meta name="color-scheme" content="dark">
+  <title>SkillPod · AGENT 技舱</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到主要内容</a>
+<header class="site-header shell">
+  <a class="brand" href="/" aria-label="SkillPod · AGENT 技舱首页">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="m5 24 9.5-17h5L27 24h-5.9l-1.5-3.7h-6.5l-2 3.7H5Z" fill="currentColor"/><path d="m15 16.4 2.6-4.9 1.8 4.9H15Z" fill="#10272c"/></svg></span>
+    <span>AGENT <b>技舱</b></span>
+  </a>
+  <span class="mode" id="mode"><span class="led" aria-hidden="true"></span><span id="mode-label">正在读取目录</span></span>
+</header>
+<main id="main" class="shell" tabindex="-1">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="spark" aria-hidden="true"></span> SKILLPOD</p>
+      <h1 id="hero-title">随盘带走你的<br><em>AI 工作套件</em></h1>
+      <p>选一套技能，用 Codex 或 Claude Code 开始。<br class="wide"> 不改动你原来的个人技能。</p>
+    </div>
+    <svg class="hero-mark" viewBox="0 0 540 318" aria-hidden="true">
+      <defs>
+        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#132b31"/><stop offset="1" stop-color="#0b1820"/></linearGradient>
+        <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#83e8dc"/><stop offset=".9" stop-color="#24454f"/></linearGradient>
+        <pattern id="dotfield" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#517b86" opacity=".37"/></pattern>
+      </defs>
+      <path d="M0 0h540v318H0z" fill="url(#dotfield)"/>
+      <circle cx="316" cy="158" r="129" fill="none" stroke="#33505d" stroke-dasharray="2 7"/>
+      <circle cx="316" cy="158" r="112" fill="none" stroke="#2d4a56"/>
+      <path d="M316 27v262M169 158h299" stroke="#28434f" stroke-dasharray="4 6"/>
+      <path d="M173 105h35l24 22M395 211l20 20h56M157 228h42l40-24M393 102h61l17-17" fill="none" stroke="#477780"/>
+      <path d="m140 224 8 0m-4-4v8m324 2 8 0m-4-4v8m-6-151 8 0m-4-4v8m-304 21 8 0m-4-4v8" stroke="#70c8c2"/>
+      <g transform="translate(313 152) rotate(-26)">
+       <rect x="-98" y="-38" width="178" height="76" rx="19" fill="#050b10" opacity=".7" transform="translate(5 11)"/>
+       <rect x="49" y="-25" width="65" height="50" rx="9" fill="#1e3740" stroke="#63949b"/>
+       <path d="M83-25v50m10-50v50" stroke="#406770"/>
+       <rect x="-98" y="-41" width="176" height="82" rx="19" fill="url(#glass)" stroke="url(#edge)" stroke-width="2"/>
+       <rect x="-90" y="-33" width="160" height="66" rx="13" fill="none" stroke="#315761"/>
+       <path d="m-32 17 18-33h10l16 33H.9l-3.1-7.1h-12.3l-3.9 7.1H-32Zm21-14.4h7l-3-8.1-4 8.1Z" fill="#95f0db"/>
+       <circle cx="49" cy="0" r="3.3" fill="#8ff4dc"/>
+      </g>
+      <path d="M62 244h78m-62 11h62m350-187h27m-27 10h16" stroke="#3d6270"/>
+    </svg>
+  </section>
+  <section class="library" aria-labelledby="library-title">
+    <div class="section-head">
+      <div><p class="eyebrow">YOUR COLLECTIONS</p><h2 id="library-title">技能集合</h2></div>
+      <p id="count" class="count" aria-live="polite"></p>
+    </div>
+    <p id="catalog-status" class="notice" role="status">正在读取技能集合…</p>
+    <div id="collections" class="collections" aria-label="技能集合列表"></div>
+    <section id="detail" class="detail" aria-labelledby="detail-title" hidden>
+      <div class="detail-top">
+        <div>
+          <p class="eyebrow">COLLECTION</p>
+          <h2 id="detail-title" tabindex="-1"></h2>
+          <p id="detail-summary" class="muted"></p>
+        </div>
+        <button id="close-detail" class="quiet" type="button">收起详情</button>
+      </div>
+      <div class="detail-grid">
+        <section aria-labelledby="included-title">
+          <h3 id="included-title">这套集合包含</h3>
+          <ul id="skills" class="skills"></ul>
+        </section>
+        <section id="launch-panel" class="launch" aria-labelledby="start-title">
+          <h3 id="start-title">选择客户端</h3>
+          <p class="muted">打开后，在新的受管会话里使用集合。客户端可能需要先登录。</p>
+          <details class="workspace">
+            <summary>选择工作目录（可选）</summary>
+            <label for="workspace">本机目录路径</label>
+            <input id="workspace" type="text" autocomplete="off" spellcheck="false" placeholder="例如 D:\我的项目" maxlength="1024">
+            <small>留空时使用技能库启动时指定的工作目录。</small>
+          </details>
+          <div class="actions">
+            <button type="button" class="start primary" data-client="codex">用 Codex 开始 <span aria-hidden="true">↗</span></button>
+            <button type="button" class="start secondary" data-client="claude">用 Claude Code 开始 <span aria-hidden="true">↗</span></button>
+          </div>
+          <p class="status" id="launch-status" role="status" aria-live="polite" hidden></p>
+        </section>
+      </div>
+    </section>
+  </section>
+</main>
+<footer class="shell site-footer">
+  <span>SKILLPOD <span class="footer-dot" aria-hidden="true">·</span> 随盘技能库</span>
+  <span>公开简介可浏览，受保护内容按需解锁。</span>
+</footer>
+</body>
+</html>

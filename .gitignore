@@ -1,0 +1,12 @@
+__pycache__/
+.pytest_cache/
+.venv/
+dist/
+build/
+*.spec
+*.skillpack
+*.key
+*.pem
+*.pfx
+local/*
+.env

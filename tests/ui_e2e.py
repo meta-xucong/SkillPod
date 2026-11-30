@@ -1,0 +1,197 @@
+"""Smoke browser interaction + responsive mockup captures (Playwright)."""
+import json
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+import sys
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "skillhub" / "web"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+FIXTURE = [
+    {"id": "video", "revision": "a" * 64, "title": "视频剪辑", "summary": "从口播文案、画面设计到逐帧剪辑，生成带字幕的完整成片。",
+     "skills": [
+         {"id": "paced", "title": "产品视频工作流", "summary": "保留已经确认的配音与字幕，把产品展示和旁白对齐。", "clients": ["codex", "claude"]},
+         {"id": "remotion", "title": "Remotion 动效", "summary": "制作片头、产品卡片和字幕动画。", "clients": ["codex"]},
+         {"id": "hyperframes", "title": "HyperFrames 合成", "summary": "组织镜头、时间线与视频输出。", "clients": ["codex", "claude"]},
+     ]},
+    {"id": "office", "title": "办公处理", "summary": "从会议记录里整理出结论和待办。",
+     "skills": [{"id": "notes", "title": "会议整理", "summary": "<img data-injection src=/remote> 提取负责人和时间点。", "clients": ["claude"]}]},
+]
+
+
+class FixtureServer(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def respond(self, status, media_type, data):
+        self.send_response(status)
+        self.send_header("Content-Type", media_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def json(self, payload, status=200):
+        self.respond(status, "application/json; charset=utf-8", json.dumps(payload).encode())
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/api/catalog":
+            if self.server.bad:
+                return self.json({"error": "验签失败，请更换原始技能包。"}, 409)
+            return self.json({"mode": self.server.mode, "collections": self.server.catalog})
+        if path == "/":
+            raw = (WEB / "index.html").read_text(encoding="utf-8").replace("{{HUB_CSRF}}", "fixture-token")
+            return self.respond(200, "text/html; charset=utf-8", raw.encode())
+        if path in ("/styles.css", "/app.js"):
+            return self.respond(200, "text/css" if path.endswith(".css") else "text/javascript", (WEB / path[1:]).read_bytes())
+        return self.respond(404, "text/plain", b"not found")
+
+    def do_POST(self):
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.requests.append((self.path, self.headers.get("X-Hub-CSRF"), data))
+        time.sleep(self.server.delay)
+        self.json({"status": self.server.result, "message": self.server.result_message},
+                  409 if self.server.result == "blocked" else 200)
+
+
+class BrowserTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), FixtureServer)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.addClassCleanup(cls.server.server_close)
+        cls.addClassCleanup(cls.thread.join, 3)
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.play = cls.enterClassContext(sync_playwright())
+        cdp = os.environ.get("HUB_UI_CDP")
+        executable = os.environ.get("HUB_UI_BROWSER")
+        cls.browser = (cls.play.chromium.connect_over_cdp(cdp) if cdp else
+                       cls.play.chromium.launch(executable_path=executable, args=["--no-sandbox"]))
+        cls.addClassCleanup(cls.browser.close)
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/"
+        cls.screens = os.environ.get("HUB_UI_SCREENSHOTS")
+        if cls.screens:
+            Path(cls.screens).mkdir(parents=True, exist_ok=True)
+
+    def setUp(self):
+        self.server.catalog = FIXTURE
+        self.server.bad = False
+        self.server.mode = "demo"
+        self.server.requests = []
+        self.server.delay = 0
+        self.server.result = "preview"
+        self.server.result_message = "演示完成。"
+
+    def page(self, width, height):
+        context = self.browser.new_context(viewport={"width": width, "height": height})
+        self.addCleanup(context.close)
+        return context.new_page()
+
+    def expect_no_overflow(self, page):
+        self.assertEqual(0, page.evaluate("document.documentElement.scrollWidth - innerWidth"))
+
+    def test_user_flow_1280_and_click_multiplicity(self):
+        self.server.delay = .5
+        page = self.page(1280, 900)
+        page.goto(self.url)
+        expect(page.get_by_text("2 个集合")).to_be_visible()
+        expect(page.locator("[data-injection]")).to_have_count(0)
+        self.expect_no_overflow(page)
+        if self.screens:
+            page.screenshot(path=str(Path(self.screens) / "hub-desktop.png"), full_page=True)
+        card = page.get_by_role("button", name="视频剪辑", exact=False)
+        card.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#detail-title")).to_be_focused()
+        expect(page.get_by_text("Remotion 动效")).to_be_visible()
+        if self.screens:
+            page.screenshot(path=str(Path(self.screens) / "hub-detail.png"), full_page=True)
+        page.get_by_text("选择工作目录（可选）").click()
+        page.get_by_label("本机目录路径").fill(r"D:\项目")
+        start = page.locator(".start[data-client=codex]")
+        start.click()
+        expect(start).to_be_disabled()
+        expect(page.get_by_role("button", name="收起详情")).to_be_disabled()
+        expect(page.get_by_text("演示完成。")).to_be_visible()
+        self.assertEqual(self.server.requests, [("/api/launch", "fixture-token",
+                                                {"collection": "video", "revision": "a" * 64, "client": "codex", "workspace": r"D:\项目"})])
+        page.get_by_role("button", name="收起详情").click()
+        expect(card).to_be_focused()
+        page.get_by_role("button", name="办公处理", exact=False).click()
+        expect(start).to_be_disabled()
+        expect(page.get_by_role("button", name="用 Claude Code 开始")).to_be_enabled()
+        expect(page.get_by_text("<img data-injection src=/remote>", exact=False)).to_be_visible()
+        expect(page.locator("[data-injection]")).to_have_count(0)
+
+    def test_real_loopback_demo(self):
+        from skillhub.launcher import HubServer
+
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        server = HubServer(Path(temp), True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 3)
+        self.addCleanup(server.shutdown)
+
+        page = self.page(1024, 768)
+        issues = []
+        page.on("pageerror", lambda error: issues.append(str(error)))
+        page.on("console", lambda event: issues.append(event.text) if event.type == "error" else None)
+        response = page.goto(server.origin + "/")
+        self.assertIsNotNone(response)
+        self.assertIn("frame-ancestors 'none'", response.headers["content-security-policy"])
+        expect(page.get_by_text("演示模式", exact=True)).to_be_visible()
+        page.locator(".card").first.click()
+        page.locator(".start:enabled").first.click()
+        expect(page.get_by_text("演示模式：未打开客户端，也没有解锁技能。", exact=True)).to_be_visible()
+        self.assertFalse([issue for issue in issues if "404" not in issue], issues)
+
+    def test_mobile_and_blocked_message(self):
+        self.server.mode = "usb"
+        self.server.result = "blocked"
+        self.server.result_message = "尚未发现客户端。"
+        page = self.page(320, 812)
+        page.goto(self.url)
+        page.get_by_role("button", name="视频剪辑", exact=False).click()
+        expect(page.get_by_role("heading", name="视频剪辑", exact=True)).to_be_visible()
+        self.expect_no_overflow(page)
+        if self.screens:
+            page.screenshot(path=str(Path(self.screens) / "hub-mobile.png"), full_page=True)
+        page.get_by_role("button", name="用 Claude Code 开始").click()
+        expect(page.get_by_text("尚未发现客户端。")).to_be_visible()
+        expect(page.get_by_role("button", name="用 Claude Code 开始")).to_be_enabled()
+
+    def test_tampered_retry_then_empty_then_opened(self):
+        self.server.bad = True
+        self.server.catalog = []
+        page = self.page(1024, 720)
+        page.goto(self.url)
+        expect(page.get_by_text("验签失败，请更换原始技能包。")).to_be_visible()
+        expect(page.locator(".start").first).not_to_be_visible()
+        self.server.bad = False
+        page.get_by_role("button", name="重试").click()
+        expect(page.get_by_text("这只盘还没有可用的技能集合。", exact=False)).to_be_visible()
+        self.server.catalog = FIXTURE
+        self.server.mode = "usb"
+        self.server.result = "opened"
+        self.server.result_message = ""
+        page.reload()
+        page.get_by_role("button", name="视频剪辑", exact=False).click()
+        page.get_by_role("button", name="用 Codex 开始").click()
+        expect(page.get_by_text("客户端已打开。请在新会话中确认技能可用。")).to_be_visible()
+
+
+if __name__ == "__main__":
+    unittest.main()
