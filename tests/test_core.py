@@ -38,6 +38,18 @@ class PackTests(unittest.TestCase):
             for path, blob in files.items():
                 self.assertEqual(self.pack.unlock(self.key).read(sid, path), blob)
 
+    def test_signed_public_cases_are_optional_and_preserved(self):
+        with_cases = dict(self.manifest, cases=[dict(title="方案", scenario="给出会议记录", result="输出行动清单")])
+        payload = core.create_pack(with_cases, self.files, self.secret, self.key)
+        self.assertEqual(core.Pack.from_bytes(payload, self.public).manifest, with_cases)
+        self.assertNotIn("cases", self.pack.manifest)
+        changed = json.loads(payload)
+        changed["manifest"]["cases"][0]["result"] = "modified"
+        with self.assertRaisesRegex(core.PackError, "signature"):
+            core.Pack.from_bytes(core.canonical(changed), self.public)
+        with self.assertRaises(core.PackError):
+            core.validate_manifest(dict(self.manifest, cases=[dict(title="only-title")]))
+
     def test_wrong_signer_and_wrong_key(self):
         with self.assertRaisesRegex(core.PackError, "signature"):
             core.Pack.from_bytes(self.raw, secrets.token_bytes(32))

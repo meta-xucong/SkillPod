@@ -111,7 +111,13 @@ def video_sources(locals_, scratch, with_remotion):
             remotion, remotion_sha, prefix, strip=prefix,
         )
     return ({"id": "video-production", "version": "1.0.0",
-             "title": "视频制作", "summary": "从产品脚本、画面和字幕，到可复查的短视频。",
+             "title": "视频编导与剪辑", "summary": "从产品脚本、画面和字幕，到可复查的短视频。",
+             "cases": [{"title": "制作一条产品介绍短片",
+                        "scenario": "有产品图、口播稿和旁白，需要剪一条带字幕的竖屏片。",
+                        "result": "按确认稿编排镜头、字幕和动效，导出可复查的审阅视频。"},
+                       {"title": "只重剪画面节奏",
+                        "scenario": "已有旁白和字幕，开场产品展示不够清楚。",
+                        "result": "按脚本调整镜头时长，不改已经确认的配音和字幕。"}],
              "skills": rows}, inputs)
 
 def office_sources():
@@ -131,6 +137,8 @@ description: 把用户提供的会议摘记整理成已确认决定、待办和�
     }}
     return ({"id": "office-starter", "version": "1.0.0", "title": "办公整理",
              "summary": "把分散的开会笔记变成清楚的决定与待办。",
+             "cases": [{"title": "会后交接", "scenario": "输入会议摘记和上下文。",
+                        "result": "区分决定、待办与待确认项，不自行分派或发送。"}],
              "skills": [info("meeting-brief", "会议纪要", "按决定、待办和待确认事项整理已有会议记录。")]}, files)
 
 def write_source(directory, manifest, files):

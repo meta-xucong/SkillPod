@@ -82,7 +82,18 @@ def _text(value, maximum):
         raise PackError("invalid catalog text")
 
 def validate_manifest(manifest):
-    _fields(manifest, "id title summary version skills")
+    required = {"id", "title", "summary", "version", "skills"}
+    if not isinstance(manifest, dict) or set(manifest) not in (required, required | {"cases"}):
+        raise PackError("invalid object fields")
+    if "cases" in manifest:
+        cases = manifest["cases"]
+        if not isinstance(cases, list) or len(cases) > 12:
+            raise PackError("invalid case count")
+        for case in cases:
+            _fields(case, "title scenario result")
+            _text(case["title"], 120)
+            _text(case["scenario"], 600)
+            _text(case["result"], 600)
     identifier(manifest["id"])
     v = manifest["version"]
     if not isinstance(v, str) or len(v) > 64 or not VERSION.fullmatch(v):

@@ -56,6 +56,48 @@ class HttpTests(unittest.TestCase):
         self.assertEqual((code, json.loads(body)["status"]), (200, "preview"))
         self.assertNotIn("project", json.loads(body))
 
+    def test_store_detail_route_and_cases(self):
+        self.fixture(True)
+        code, page, _ = self.request("GET", "/packs/video-editing")
+        self.assertEqual(code, 200)
+        self.assertIn(self.s.token.encode(), page)
+        data = json.loads(self.request("GET", "/api/catalog/video-editing")[1])
+        self.assertEqual(data["collection"]["id"], "video-editing")
+        self.assertEqual(len(data["collection"]["cases"]), 2)
+        self.assertNotIn("collections", data)
+        self.assertEqual(self.request("GET", "/api/catalog/does-not-exist")[0], 404)
+        self.assertEqual(self.request("GET", "/packs/nested/video-editing")[0], 404)
+        self.assertEqual(self.request("GET", "/packs/%2e%2e")[0], 404)
+
+    def test_store_browses_multiple_signed_usb_packs_without_activation(self):
+        self.fixture(False)
+        with tempfile.TemporaryDirectory() as temp:
+            top = Path(temp)
+            local = top/"host"/"AgentSkillHub"
+            folder = top/"volume"/"skill-hub"/"packs"
+            local.mkdir(parents=True)
+            folder.mkdir(parents=True)
+            self.s.root = top/"volume"
+            signer = Ed25519PrivateKey.generate()
+            (local/"issuer.pub").write_text(b64(signer.public_key().public_bytes_raw()), encoding="ascii")
+            for pid in ("video", "office"):
+                manifest = dict(id=pid, title=pid, summary="概览", version="1.0.0",
+                                skills=[dict(id=pid, title=pid, summary="技能", clients=["codex"])])
+                if pid == "video":
+                    manifest["cases"] = [dict(title="样片", scenario="一张产品图", result="示例短片")]
+                body = create_pack(manifest, {pid:{"SKILL.md": b"confidential"}},
+                                   signer.private_bytes_raw(), os.urandom(32))
+                (folder/(pid+".skillpack")).write_bytes(body)
+            with patch.dict(os.environ, {"LOCALAPPDATA":str(local.parent)}):
+                code, body, _ = self.request("GET", "/api/catalog")
+                self.assertEqual(code, 200)
+                self.assertEqual({x["id"] for x in json.loads(body)["collections"]}, {"office", "video"})
+                self.assertNotIn(b"confidential", body)
+                detail = json.loads(self.request("GET", "/api/catalog/video")[1])["collection"]
+                self.assertEqual(detail["cases"][0]["title"], "样片")
+                older = json.loads(self.request("GET", "/api/catalog/office")[1])["collection"]
+                self.assertNotIn("cases", older)
+
     def test_launch_uses_request_snapshot_and_no_duplicate_process(self):
         calls = []
         class Child:

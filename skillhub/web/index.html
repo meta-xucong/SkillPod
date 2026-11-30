@@ -19,11 +19,18 @@
   <span class="mode" id="mode"><span class="led" aria-hidden="true"></span><span id="mode-label">正在读取目录</span></span>
 </header>
 <main id="main" class="shell" tabindex="-1">
+  <nav id="pack-navigation" class="breadcrumbs" aria-label="当前位置" hidden>
+    <a href="/">← 返回全部技能包</a>
+    <span aria-hidden="true"> / </span>
+    <span id="current-pack" aria-current="page">技能包详情</span>
+  </nav>
+  <p id="catalog-status" class="notice" role="status">正在读取技能包…</p>
+  <div id="store" hidden>
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <p class="eyebrow"><span class="spark" aria-hidden="true"></span> SKILLPOD</p>
       <h1 id="hero-title">随盘带走你的<br><em>AI 工作套件</em></h1>
-      <p>选一套技能，用 Codex 或 Claude Code 开始。<br class="wide"> 不改动你原来的个人技能。</p>
+      <p>像逛商店一样挑选技能包。<br class="wide"> 点进卡片，看案例，再选客户端安装到本次会话。</p>
     </div>
     <svg class="hero-mark" viewBox="0 0 540 318" aria-hidden="true">
       <defs>
@@ -51,28 +58,31 @@
   </section>
   <section class="library" aria-labelledby="library-title">
     <div class="section-head">
-      <div><p class="eyebrow">YOUR COLLECTIONS</p><h2 id="library-title">技能集合</h2></div>
+      <div><p class="eyebrow">SKILL PACKS</p><h2 id="library-title">全部技能包</h2></div>
       <p id="count" class="count" aria-live="polite"></p>
     </div>
-    <p id="catalog-status" class="notice" role="status">正在读取技能集合…</p>
-    <div id="collections" class="collections" aria-label="技能集合列表"></div>
-    <section id="detail" class="detail" aria-labelledby="detail-title" hidden>
+    <div id="collections" class="collections" aria-label="技能包目录"></div>
+  </section>
+  </div>
+  <section id="detail" class="detail" aria-labelledby="detail-title" hidden>
       <div class="detail-top">
         <div>
-          <p class="eyebrow">COLLECTION</p>
-          <h2 id="detail-title" tabindex="-1"></h2>
+          <p class="eyebrow">SKILL PACK</p>
+          <h1 id="detail-title" tabindex="-1"></h1>
           <p id="detail-summary" class="muted"></p>
         </div>
-        <button id="close-detail" class="quiet" type="button">收起详情</button>
+        <span id="pack-version" class="version" hidden></span>
       </div>
       <div class="detail-grid">
         <section aria-labelledby="included-title">
-          <h3 id="included-title">这套集合包含</h3>
+          <h2>应用案例</h2>
+          <ul id="cases" class="cases"></ul>
+          <h2 id="included-title">包内技能</h2>
           <ul id="skills" class="skills"></ul>
         </section>
         <section id="launch-panel" class="launch" aria-labelledby="start-title">
-          <h3 id="start-title">选择客户端</h3>
-          <p class="muted">命令行可直接打开。使用桌面版时，先准备项目，再在现有客户端打开。</p>
+          <h2 id="start-title">一键安装到会话</h2>
+          <p class="muted">在当前 U 盘读取此包，授权后接入新命令行会话。不下载第三方程序、不改全局技能。桌面版需打开生成的项目目录。</p>
           <details class="workspace">
             <summary>选择工作目录（可选）</summary>
             <label for="workspace">本机目录路径</label>
@@ -80,8 +90,8 @@
             <small>留空时使用技能库启动时指定的工作目录。</small>
           </details>
           <div class="actions">
-            <button type="button" class="start primary" data-client="codex">用 Codex 开始 <span aria-hidden="true">↗</span></button>
-            <button type="button" class="start secondary" data-client="claude">用 Claude Code 开始 <span aria-hidden="true">↗</span></button>
+            <button type="button" class="start primary" data-client="codex">安装到 Codex <span aria-hidden="true">↗</span></button>
+            <button type="button" class="start secondary" data-client="claude">安装到 Claude Code <span aria-hidden="true">↗</span></button>
           </div>
           <details class="workspace desktop-mode">
             <summary>使用桌面版（需在客户端打开目录）</summary>
@@ -98,7 +108,6 @@
           <p class="status" id="launch-status" role="status" aria-live="polite" hidden></p>
         </section>
       </div>
-    </section>
   </section>
 </main>
 <footer class="shell site-footer">

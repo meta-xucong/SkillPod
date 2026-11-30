@@ -113,11 +113,18 @@ def activation_token() -> str:
 
 def demo_catalog():
     return [
-        {"id":"video-editing","title":"视频制作","summary":"从口播文案、素材和配音，到节奏自然、字幕清晰的成片。","skills":[
+        {"id":"video-editing","title":"视频编导与剪辑","summary":"从口播文案、素材和配音，到节奏自然、字幕清晰的成片。",
+         "version":"1.0.0","cases":[
+             {"title":"产品介绍短片","scenario":"已有口播稿、商品图片和旁白，想做一条带字幕的竖屏片。",
+              "result":"保留已确认的配音和字幕，输出有片头、产品镜头和卖点段落的审阅视频。"},
+             {"title":"重剪节奏和画面","scenario":"已有初剪，但产品一闪而过，字幕来不及看。",
+              "result":"重新分配镜头停留时间，核对字幕同步，再导出对比版。"}],"skills":[
             {"id":"product-video-pipeline","title":"短视频制作工作流","summary":"组织镜头、字幕和配音，保护确认过的画面与节奏。","clients":["codex","claude"]},
             {"id":"remotion","title":"Remotion 动效","summary":"设计产品镜头、字幕排版与逐帧动效。发行时按授权准备。","clients":["codex","claude"]},
             {"id":"hyperframes","title":"HyperFrames 剪辑","summary":"搭建 HTML 视频场景与合成时间线。","clients":["codex","claude"]}]},
-        {"id":"office","title":"办公整理","summary":"把散落的会议内容，整理成清楚、可执行的待办。","skills":[
+        {"id":"office","title":"办公整理","summary":"把散落的会议内容，整理成清楚、可执行的待办。",
+         "version":"1.0.0","cases":[{"title":"把会议摘记变成行动清单","scenario":"给出一份原始会议记录。",
+           "result":"输出已确认决定、待办与待确认项；不自行分派工作。"}],"skills":[
             {"id":"meeting-actions","title":"会议纪要助手","summary":"从记录提取结论、待办、负责人和日期。","clients":["codex","claude"]}]}
     ]
 
@@ -292,6 +299,12 @@ class HubServer(ThreadingHTTPServer):
         manifest = demo_catalog() if self.demo else [dict(x[2], revision=x[1]) for x in packs(self.root).values()]
         return {"collections": manifest, "mode": "demo" if self.demo else "usb"}
 
+    def detail(self, pid):
+        if self.demo:
+            return next((entry for entry in demo_catalog() if entry["id"] == pid), None)
+        entry = packs(self.root).get(pid)
+        return dict(entry[2], revision=entry[1]) if entry else None
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "AgentSkillHub"
@@ -329,22 +342,40 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.valid_host():
             return
-        if self.path == "/api/catalog":
+        detail_page = self.path.startswith("/packs/")
+        detail_api = self.path.startswith("/api/catalog/")
+        if detail_page or detail_api:
             try:
-                self.reply(200, self.server.catalog())
+                pid = identifier(self.path.rsplit("/", 1)[1])
+                if self.path.count("/") != (3 if detail_api else 2):
+                    raise PackError("invalid route")
+            except PackError:
+                self.reply(404, {"error":"没有这个技能包。"})
+                return
+        if self.path == "/api/catalog" or detail_api:
+            try:
+                if not detail_api:
+                    self.reply(200, self.server.catalog())
+                else:
+                    item = self.server.detail(pid)
+                    if item is None:
+                        self.reply(404, {"error":"这个技能包不在当前目录里，可能已移除。"})
+                    else:
+                        self.reply(200, {"collection": item, "mode": "demo" if self.server.demo else "usb"})
             except (OSError, UnicodeError, PackError):
                 self.reply(409, {"error":"无法验证盘内技能库。请检查 U 盘、目录和发行方签名。"})
             return
-        if self.path not in FILES:
+        target = "/" if detail_page else self.path
+        if target not in FILES:
             self.reply(404, {"error":"页面不存在。"})
             return
-        filename, mime = FILES[self.path]
+        filename, mime = FILES[target]
         path = UI / filename
         if not path.is_file():
             self.reply(404, {"error":"页面资源缺失。"})
             return
         payload = path.read_bytes()
-        if self.path == "/":
+        if target == "/":
             payload = payload.replace(b"{{HUB_CSRF}}", self.server.token.encode("ascii"))
         self.reply(200, payload, mime)
 

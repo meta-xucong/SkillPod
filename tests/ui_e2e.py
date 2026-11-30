@@ -17,7 +17,7 @@ WEB = ROOT / "skillhub" / "web"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 FIXTURE = [
-    {"id": "video", "revision": "a" * 64, "title": "视频剪辑", "summary": "从口播文案、画面设计到逐帧剪辑，生成带字幕的完整成片。",
+    {"id": "video", "revision": "a" * 64, "title": "视频剪辑", "cases": [{"title":"产品短片","scenario":"已有旁白","result":"成片"}], "summary": "从口播文案、画面设计到逐帧剪辑，生成带字幕的完整成片。",
      "skills": [
          {"id": "paced", "title": "产品视频工作流", "summary": "保留已经确认的配音与字幕，把产品展示和旁白对齐。", "clients": ["codex", "claude"]},
          {"id": "remotion", "title": "Remotion 动效", "summary": "制作片头、产品卡片和字幕动画。", "clients": ["codex"]},
@@ -45,11 +45,16 @@ class FixtureServer(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/api/catalog":
+        if path == "/api/catalog" or path.startswith("/api/catalog/"):
             if self.server.bad:
                 return self.json({"error": "验签失败，请更换原始技能包。"}, 409)
-            return self.json({"mode": self.server.mode, "collections": self.server.catalog})
-        if path == "/":
+            if path == "/api/catalog":
+                return self.json({"mode": self.server.mode, "collections": self.server.catalog})
+            for entry in self.server.catalog:
+                if entry["id"] == path.rsplit("/", 1)[1]:
+                    return self.json({"mode": self.server.mode, "collection": entry})
+            return self.json({"error":"这个技能包不在当前目录里。"}, 404)
+        if path == "/" or path.startswith("/packs/"):
             raw = (WEB / "index.html").read_text(encoding="utf-8").replace("{{HUB_CSRF}}", "fixture-token")
             return self.respond(200, "text/html; charset=utf-8", raw.encode())
         if path in ("/styles.css", "/app.js"):
@@ -108,15 +113,19 @@ class BrowserTest(unittest.TestCase):
         self.server.delay = .5
         page = self.page(1280, 900)
         page.goto(self.url)
-        expect(page.get_by_text("2 个集合")).to_be_visible()
+        expect(page.get_by_text("2 个技能包")).to_be_visible()
         expect(page.locator("[data-injection]")).to_have_count(0)
+        expect(page.locator(".start").first).not_to_be_visible()
         self.expect_no_overflow(page)
         if self.screens:
             page.screenshot(path=str(Path(self.screens) / "hub-desktop.png"), full_page=True)
-        card = page.get_by_role("button", name="视频剪辑", exact=False)
+        card = page.get_by_role("link", name="视频剪辑", exact=False)
         card.focus()
         page.keyboard.press("Enter")
+        expect(page).to_have_url(self.url + "packs/video")
         expect(page.locator("#detail-title")).to_be_focused()
+        expect(page.get_by_text("产品短片", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="全部技能包")).not_to_be_visible()
         expect(page.get_by_text("Remotion 动效")).to_be_visible()
         if self.screens:
             page.screenshot(path=str(Path(self.screens) / "hub-detail.png"), full_page=True)
@@ -125,16 +134,20 @@ class BrowserTest(unittest.TestCase):
         start = page.locator(".start[data-client=codex]")
         start.click()
         expect(start).to_be_disabled()
-        expect(page.get_by_role("button", name="收起详情")).to_be_disabled()
         expect(page.get_by_text("演示完成。")).to_be_visible()
         self.assertEqual(self.server.requests, [("/api/launch", "fixture-token",
                                                 {"collection": "video", "revision": "a" * 64, "client": "codex", "workspace": r"D:\项目"})])
-        page.get_by_role("button", name="收起详情").click()
-        expect(card).to_be_focused()
-        page.get_by_role("button", name="办公处理", exact=False).click()
+        page.reload()
+        expect(page.get_by_text("产品短片", exact=True)).to_be_visible()
+        page.get_by_role("link", name="返回全部技能包", exact=False).click()
+        expect(page).to_have_url(self.url)
+        page.get_by_role("link", name="办公处理", exact=False).click()
         expect(start).to_be_disabled()
-        expect(page.get_by_role("button", name="用 Claude Code 开始")).to_be_enabled()
+        expect(page.get_by_role("button", name="安装到 Claude Code")).to_be_enabled()
+        expect(page.get_by_text("这个版本尚未附带案例", exact=False)).to_be_visible()
         expect(page.get_by_text("<img data-injection src=/remote>", exact=False)).to_be_visible()
+        page.go_back()
+        expect(page.get_by_role("heading", name="全部技能包")).to_be_visible()
         expect(page.locator("[data-injection]")).to_have_count(0)
 
     def test_real_loopback_demo(self):
@@ -167,7 +180,7 @@ class BrowserTest(unittest.TestCase):
         self.server.result_message = "已准备项目，尚未打开客户端。"
         page = self.page(320, 900)
         page.goto(self.url)
-        page.get_by_role("button", name="视频剪辑", exact=False).click()
+        page.get_by_role("link", name="视频剪辑", exact=False).click()
         page.get_by_text("使用桌面版（需在客户端打开目录）", exact=True).click()
         page.get_by_role("button", name="准备 Claude 桌面项目").click()
         expect(page.get_by_label("在桌面客户端打开此目录")).to_have_value("C:/SkillPod/项目 中文")
@@ -182,14 +195,22 @@ class BrowserTest(unittest.TestCase):
         self.server.result_message = "尚未发现客户端。"
         page = self.page(320, 812)
         page.goto(self.url)
-        page.get_by_role("button", name="视频剪辑", exact=False).click()
+        page.get_by_role("link", name="视频剪辑", exact=False).click()
         expect(page.get_by_role("heading", name="视频剪辑", exact=True)).to_be_visible()
         self.expect_no_overflow(page)
         if self.screens:
             page.screenshot(path=str(Path(self.screens) / "hub-mobile.png"), full_page=True)
-        page.get_by_role("button", name="用 Claude Code 开始").click()
+        page.get_by_role("button", name="安装到 Claude Code").click()
         expect(page.get_by_text("尚未发现客户端。")).to_be_visible()
-        expect(page.get_by_role("button", name="用 Claude Code 开始")).to_be_enabled()
+        expect(page.get_by_role("button", name="安装到 Claude Code")).to_be_enabled()
+
+    def test_missing_package_keeps_return_link(self):
+        page = self.page(800, 600)
+        page.goto(self.url + "packs/no-longer-present")
+        expect(page.get_by_text("这个技能包不在当前目录里。")).to_be_visible()
+        expect(page.locator(".start").first).not_to_be_visible()
+        page.get_by_role("link", name="返回全部技能包", exact=False).click()
+        expect(page.get_by_role("heading", name="全部技能包")).to_be_visible()
 
     def test_tampered_retry_then_empty_then_opened(self):
         self.server.bad = True
@@ -200,14 +221,14 @@ class BrowserTest(unittest.TestCase):
         expect(page.locator(".start").first).not_to_be_visible()
         self.server.bad = False
         page.get_by_role("button", name="重试").click()
-        expect(page.get_by_text("这只盘还没有可用的技能集合。", exact=False)).to_be_visible()
+        expect(page.get_by_text("这只盘还没有可用的技能包。", exact=False)).to_be_visible()
         self.server.catalog = FIXTURE
         self.server.mode = "usb"
         self.server.result = "opened"
         self.server.result_message = ""
         page.reload()
-        page.get_by_role("button", name="视频剪辑", exact=False).click()
-        page.get_by_role("button", name="用 Codex 开始").click()
+        page.get_by_role("link", name="视频剪辑", exact=False).click()
+        page.get_by_role("button", name="安装到 Codex").click()
         expect(page.get_by_text("客户端已打开。请在新会话中确认技能可用。")).to_be_visible()
 
 

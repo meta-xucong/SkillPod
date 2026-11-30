@@ -11,7 +11,9 @@ function setProject(path = "") {
   byId("prepared-desktop").hidden = !path;
 }
 const names = {codex: "Codex", claude: "Claude Code"};
-let selected = null, selectedCard = null, pending = false, mode = "";
+let selected = null, pending = false;
+const packId = /^\/packs\/([a-z0-9][a-z0-9-]{0,63})$/.exec(location.pathname)?.[1];
+if (packId) byId("pack-navigation").hidden = false;
 
 function node(tag, className, copy) {
   const result = document.createElement(tag);
@@ -33,13 +35,12 @@ function setStatus(copy, kind = "") {
   status.dataset.kind = kind;
   status.textContent = copy;
 }
-function validCatalog(data) {
-  return data && ["demo", "usb"].includes(data.mode) && Array.isArray(data.collections) &&
-    data.collections.every(collection => collection && typeof collection.id === "string" &&
-      typeof collection.title === "string" && typeof collection.summary === "string" &&
-      Array.isArray(collection.skills) && collection.skills.every(skill => skill &&
-        typeof skill.id === "string" && typeof skill.title === "string" &&
-        typeof skill.summary === "string" && Array.isArray(skill.clients)));
+function validEntry(entry) {
+  return entry && /^[a-z0-9][a-z0-9-]{0,63}$/.test(entry.id) &&
+    typeof entry.title === "string" && typeof entry.summary === "string" &&
+    Array.isArray(entry.skills) && entry.skills.every(skill => skill &&
+      typeof skill.id === "string" && typeof skill.title === "string" &&
+      typeof skill.summary === "string" && Array.isArray(skill.clients));
 }
 function compatible(collection, client) {
   return collection.skills.some(skill => skill.clients.includes(client));
@@ -51,18 +52,27 @@ function syncActions() {
     button.disabled = pending || !enabled;
     if (button.classList.contains("desktop-start")) continue;
     button.firstChild.nodeValue = pending && enabled ? "正在准备… " :
-      enabled ? `用 ${names[client]} 开始 ` : `${names[client]} 不可用 `;
+      enabled ? `安装到 ${names[client]} ` : `${names[client]} 不可用 `;
   }
 }
-function select(collection, card) {
-  if (pending) return;
-  if (selectedCard === card) return closeDetail(true);
-  if (selectedCard) selectedCard.setAttribute("aria-expanded", "false");
+function renderDetail(collection, mode) {
   selected = collection;
-  selectedCard = card;
-  card.setAttribute("aria-expanded", "true");
+  document.title = `${collection.title} · SkillPod`;
+  byId("current-pack").textContent = collection.title;
   byId("detail-title").textContent = collection.title;
   byId("detail-summary").textContent = collection.summary;
+  const version = byId("pack-version");
+  version.hidden = !collection.version;
+  version.textContent = collection.version ? `版本 ${collection.version}` : "";
+  const cases = (collection.cases || []).map(example => {
+    const item = node("li");
+    item.append(node("strong", "", example.title),
+      node("p", "muted", `适用场景：${example.scenario}`),
+      node("p", "case-result", `预期产出：${example.result}`));
+    return item;
+  });
+  if (!cases.length) cases.push(node("li", "muted", "这个版本尚未附带案例，可先看下方的技能清单。"));
+  byId("cases").replaceChildren(...cases);
   const items = collection.skills.map(skill => {
     const item = node("li");
     const clients = Object.keys(names).filter(key => skill.clients.includes(key)).map(key => names[key]);
@@ -71,68 +81,57 @@ function select(collection, card) {
       node("span", "skill-clients", clients.length ? clients.join(" / ") : "未声明兼容客户端"));
     return item;
   });
-  if (!items.length) items.push(node("li", "muted", "发布方未在此集合中包含技能。"));
   byId("skills").replaceChildren(...items);
-  setProject();
-  setStatus(mode === "demo" ? "演示模式：体验流程，不会开启真实客户端。" : "");
+  setStatus(mode === "demo" ? "演示模式：只预览，不安装或打开客户端。" : "");
   syncActions();
   detail.hidden = false;
-  byId("detail-title").focus();
+  byId("detail-title").focus({preventScroll:true});
 }
-function closeDetail(restoreFocus) {
-  if (pending) return;
-  detail.hidden = true;
-  if (selectedCard) {
-    selectedCard.setAttribute("aria-expanded", "false");
-    if (restoreFocus) selectedCard.focus();
-  }
-  selected = selectedCard = null;
-}
-function paint(data) {
-  const entries = data.collections;
-  mode = data.mode;
-  setMode(mode, mode === "demo" ? "演示模式" : "随盘目录");
-  byId("count").textContent = `${entries.length} 个集合`;
+function renderStore(entries) {
+  byId("store").hidden = false;
+  byId("count").textContent = `${entries.length} 个技能包`;
   if (!entries.length) {
-    setNotice("这只盘还没有可用的技能集合。请联系发行方添加集合。");
+    setNotice("这只盘还没有可用的技能包。请联系发行方添加。");
     return;
   }
-  setNotice("");
   const cards = entries.map((collection, index) => {
-    const button = node("button", "card");
-    button.type = "button";
-    button.setAttribute("aria-controls", "detail");
-    button.setAttribute("aria-expanded", "false");
+    const link = node("a", "card");
+    link.href = "/packs/" + encodeURIComponent(collection.id);
     const top = node("span", "card-top");
     top.append(node("strong", "", collection.title), node("span", "card-idx", String(index + 1).padStart(2, "0")));
     const bottom = node("span", "card-bottom");
-    bottom.append(node("span", "", `${collection.skills.length} 项技能`), node("span", "", "查看集合 →"));
-    button.append(top, node("span", "card-copy", collection.summary), bottom);
-    button.addEventListener("click", () => select(collection, button));
-    return button;
+    bottom.append(node("span", "", `${collection.skills.length} 项技能`), node("span", "", "查看详情 →"));
+    link.append(top, node("span", "card-copy", collection.summary), bottom);
+    return link;
   });
   collections.replaceChildren(...cards);
 }
-async function loadCatalog() {
-  byId("count").textContent = "";
-  setMode("loading", "正在读取目录");
-  setNotice("正在读取技能集合…");
+async function loadPage() {
+  setMode("loading", "正在读取");
+  setNotice("正在读取技能包…");
   try {
-    const response = await fetch("/api/catalog", {cache:"no-store", credentials:"same-origin"});
+    const response = await fetch(packId ? "/api/catalog/" + encodeURIComponent(packId) : "/api/catalog",
+      {cache:"no-store", credentials:"same-origin"});
     const data = await response.json();
     if (!response.ok) {
-      const failure = new Error(typeof data.error === "string" ? data.error : "目录不可用。");
-      failure.rejected = true;
+      const failure = new Error(typeof data.error === "string" ? data.error : "技能包不可用。");
+      failure.status = response.status;
       throw failure;
     }
-    if (!validCatalog(data)) throw new Error("invalid catalog");
-    paint(data);
+    if (!["demo", "usb"].includes(data.mode)) throw new Error("invalid mode");
+    if (packId ? !validEntry(data.collection) || data.collection.id !== packId :
+        !Array.isArray(data.collections) || !data.collections.every(validEntry)) throw new Error("invalid catalog");
+    setMode(data.mode, data.mode === "demo" ? "演示模式" : "随盘目录");
+    setNotice("");
+    if (packId) renderDetail(data.collection, data.mode);
+    else renderStore(data.collections);
   } catch (e) {
     setMode("error", "目录不可用");
-    setNotice(e.rejected ? e.message : "没有读到有效目录。请确认 U 盘已插入，再重试。", "error");
+    setNotice(e.status ? e.message : "没有读到有效目录。请确认 U 盘已插入，再重试。", "error");
+    if (e.status === 404) return;
     const retry = node("button", "quiet", "重试");
     retry.type = "button";
-    retry.addEventListener("click", loadCatalog);
+    retry.addEventListener("click", loadPage);
     note.append(document.createTextNode(" "), retry);
   }
 }
@@ -140,8 +139,6 @@ async function launch(client, desktop = false) {
   if (pending || !selected || !compatible(selected, client)) return;
   pending = true;
   setProject();
-  byId("close-detail").disabled = true;
-  for (const card of collections.children) card.disabled = true;
   byId("workspace").disabled = true;
   syncActions();
   setStatus(`正在为 ${names[client]} 准备技能…`);
@@ -168,14 +165,11 @@ async function launch(client, desktop = false) {
     setStatus("启动请求未确认。请检查是否已有客户端窗口，再重试。", "error");
   } finally {
     pending = false;
-    byId("close-detail").disabled = false;
-    for (const card of collections.children) card.disabled = false;
     byId("workspace").disabled = false;
     syncActions();
     const button = startButtons.find(button => button.dataset.client === client && button.classList.contains("desktop-start") === desktop);
     if (document.activeElement === document.body && button && !button.disabled) button.focus();
   }
 }
-byId("close-detail").addEventListener("click", () => closeDetail(true));
 for (const button of startButtons) button.addEventListener("click", () => launch(button.dataset.client, button.classList.contains("desktop-start")));
-loadCatalog();
+loadPage();
