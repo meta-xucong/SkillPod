@@ -15,6 +15,20 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
+  storefront:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/check_commercial_web_logic.js
+      - run: python -m pip install . playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/ui_e2e.py
   windows-exe:
     runs-on: windows-latest
     steps:
@@ -29,6 +43,20 @@ jobs:
           & .\dist\SkillPod.exe --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash .\dist\SkillPod.exe -Algorithm SHA256 | Format-List | Out-File -FilePath .\dist\SHA256.txt
+      - run: python tests/check_commercial_windows_exe.py dist/SkillPod.exe
+      - name: Smoke-test privately configured format with throwaway CI keys
+        shell: pwsh
+        run: |
+          python -m skillhub.issuer keygen --private ci-issuer.key --public ci-issuer.pub
+          python -m skillhub.issuer keygen-wrap --out ci-wrap.key
+          python -m tools.build_commercial --public-key ci-issuer.pub --wrap-key ci-wrap.key --dist ci-dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .\ci-dist\operator\SkillPodSigner.exe pack-commercial --manifest examples/local-commercial/manifest-with-dependency.json --source examples/local-commercial/owned --public-source examples/local-commercial/public-test-fixtures --allowlist examples/local-commercial/owned-files.json --signing-key ci-issuer.key --content-key ci-content.key --out ci-test.skillpack
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .\ci-dist\operator\SkillPodSigner.exe inspect --pack ci-test.skillpack --public-key ci-issuer.pub
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .\ci-dist\runtime\SkillPod.exe commercial --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: SkillPod-Windows-x64

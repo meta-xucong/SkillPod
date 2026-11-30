@@ -12,7 +12,7 @@ V1 拒绝链接、设备文件、路径穿越、大小写撞名和 Windows 保�
 
 ## 会话接口
 
-- 回环浏览： `GET /api/catalog` 返回公开元数据和每包 `revision`。 `POST /api/launch` 发送 `collection,revision,client,workspace`，验证本机 Host、Origin 和 CSRF。旧摘要拒绝启动；opened 只确认进程创建，preview 是界面预览，blocked 不会启动新会话。
+- 回环浏览： `GET /api/catalog` 返回公开元数据和每包 `revision`。 `POST /api/launch` 发送 `collection,revision,client,workspace`，验证本机 Host、Origin 和 CSRF。旧摘要拒绝启动；`process_started` 只代表 CLI 进程通过短暂退出检查，尚未确认桥接；`prepared` 只代表写出桌面项目。preview 不启动，blocked 表示操作未完成。单文件验证失败或单 ID 版本冲突时跳过该包，其他正常包可用；本机信任根不可用则整库停止。
 - 在线授权：经可信 HTTPS 端点发送设备 ID、包摘要和随机挑战，签名响应绑定上述字段及时间窗，签给内存中的内容密钥。无自动重定向，租约上限 5 分钟，撤销阻断新租约和后续续租。
 - 本地 MCP：stdio JSON-RPC，依序 initialize / initialized，再用 `list_skills`、`list_skill_resources`、`read_skill_resource`。按集合与客户端范围授权，资源字节分页；断盘或失权后拒读，不自行续用旧会话。不运行导入包脚本。
 
@@ -23,3 +23,7 @@ V1 拒绝链接、设备文件、路径穿越、大小写撞名和 Windows 保�
 ### 可选应用案例
 
 公开清单可附 `cases` 数组，条目固定为 `{title,scenario,result}`，用于独立详情页。案例文本随清单一起签名，离线可见、没有自动执行能力。发行端勿在这里填私有素材、技能正文或客户数据。旧包没有该字段仍可浏览、解锁和启用，无需迁移。
+
+## 独立商业包的公开依赖（格式 2）
+
+未声明公开依赖的包保持原格式 1。商业包声明 `public_dependencies` 时使用格式 2，在包外层增添 `public` 字段，按技能 ID 和相对路径保存 Base64 文件内容；**这是编码，不是加密**。整份外层继续按原 Ed25519 签名规则签名。专有文件仍只在 AES-GCM 密文中；公开依赖不得与专有 ID 重名，且只能来自独立发行目录。清单与授权规则见 [独立随盘签发](LOCAL-COMMERCIAL.md)。

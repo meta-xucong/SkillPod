@@ -10,3 +10,9 @@ build/
 *.pfx
 local/*
 .env
+
+# Local commercial activation is issued outside the source repository.
+*.grant
+*.dpapi
+commercial-trust.json
+dist-commercial/

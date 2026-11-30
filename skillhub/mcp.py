@@ -47,11 +47,11 @@ class Bridge:
         if value is not True:
             # Permanently lock this process after an authorization failure; reopening creates a new lease.
             self.vault = None
-            raise PackError("collection session is no longer authorized")
+            raise PackError("技能会话已失去授权。请检查原 U 盘和网络，再回 SkillPod 重新打开会话。")
 
     def call(self, params):
         if self.vault is None:
-            raise PackError("collection session is closed")
+            raise PackError("技能会话已关闭。请回 SkillPod 重新打开会话。")
         self.assert_access()
         if set(params) - {"name", "arguments", "_meta"}:
             raise PackError("invalid tool parameters")

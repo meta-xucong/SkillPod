@@ -1,0 +1,25 @@
+{
+  "id": "video-demo",
+  "title": "视频工作流（合成验收）",
+  "summary": "仅用于验收本机激活和 Codex Skill 加载，不包含实际商业工作流。",
+  "version": "1.0.0",
+  "protection": "local-commercial",
+  "skills": [
+    {
+      "id": "skillpod-video-demo",
+      "title": "视频节奏（合成验收）",
+      "summary": "从一个测试镜头和参考时长生成简单检查说明。",
+      "clients": [
+        "codex"
+      ]
+    }
+  ],
+  "public_dependencies": [
+    {
+      "id": "hyperframes",
+      "requires": [
+        "references/render.md"
+      ]
+    }
+  ]
+}

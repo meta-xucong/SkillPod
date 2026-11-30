@@ -17,8 +17,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import desktop, device, mcp
-from .core import CLIENTS, MAX_PACK, Pack, PackError, identifier, parse, unb64
+from . import commercial, desktop, device, mcp
+from .core import CLIENTS, LOCAL_COMMERCIAL, MAX_PACK, Pack, PackError, identifier, parse, unb64
 
 UI = Path(__file__).with_name("web")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
@@ -59,56 +59,93 @@ def read_public_key(name: str) -> bytes:
 
 
 def config():
-    data = parse(small(local_config() / "trust.json", 16384))
-    if not isinstance(data, dict) or set(data) - {"lease_url", "clients"} or not isinstance(data.get("lease_url"), str):
-        raise PackError("技能库设置不完整。")
-    return read_public_key("lease.pub"), data["lease_url"], data.get("clients", {})
+    try:
+        data = parse(small(local_config() / "trust.json", 16384))
+        if not isinstance(data, dict) or set(data) - {"lease_url", "clients"} or not isinstance(data.get("lease_url"), str):
+            raise PackError("invalid local setup")
+        return read_public_key("lease.pub"), data["lease_url"], data.get("clients", {})
+    except (OSError, PackError, UnicodeError):
+        raise PackError("本机尚未完成 SkillPod 授权设置。请用发行方提供的安装器或可信配置完成设置，再重试。") from None
 
 
-def iter_packs(root: Path):
+def scan_packs(root: Path, wanted: str | None = None):
+    """Return verified metadata and, for one requested ID, its already verified pack."""
     folder = root / "skill-hub" / "packs"
-    for directory in (root, folder.parent, folder):
-        _plain(directory, directory=True)
-    public_key = read_public_key("issuer.pub")
+    try:
+        _plain(root, directory=True)
+    except (OSError, PackError):
+        raise PackError("找不到原 U 盘。请插回原盘；如果盘符变了，请从原盘重新打开 SkillPod。") from None
+    try:
+        for directory in (folder.parent, folder):
+            _plain(directory, directory=True)
+    except (OSError, PackError):
+        raise PackError("当前盘缺少可读取的技能包目录。请从原发行盘启动，或向发行方补领预装包。") from None
+    try:
+        public_key = read_public_key("issuer.pub")
+    except FileNotFoundError:
+        raise PackError("此电脑尚未设置 SkillPod。请先运行发行方提供的安装器或按交付说明完成本机设置，再重试。") from None
+    except (OSError, PackError, UnicodeError):
+        raise PackError("本机发行方公钥不可用。请联系发行方恢复可信配置，不要使用陌生包附带的公钥。") from None
     budget = 256 * 1024 * 1024
     files = sorted(folder.glob("*.skillpack"))
     if len(files) > 64:
-        raise PackError("集合数量超限。")
+        raise PackError("盘内技能包超过 64 个。请联系发行方整理目录后重试。")
+    entries, conflicts = {}, set()
+    invalid = 0
+    selected = None
     for path in files:
-        size = _plain(path).st_size
-        if size > min(budget, MAX_PACK):
-            raise PackError("集合总大小超限。")
+        try:
+            size = _plain(path).st_size
+        except (OSError, PackError):
+            invalid += 1
+            continue
+        if size > MAX_PACK:
+            invalid += 1
+            continue
+        if size > budget:
+            raise PackError("盘内技能包总大小超限。请联系发行方整理目录后重试。")
         budget -= size
-        yield path, Pack.load(path, public_key)
-
-
-def packs(root: Path):
-    out = {}
-    for path, pack in iter_packs(root):
+        try:
+            pack = Pack.load(path, public_key)
+        except (OSError, PackError, UnicodeError):
+            invalid += 1
+            continue
         manifest = pack.manifest
+        if manifest.get("protection") == LOCAL_COMMERCIAL:
+            continue  # Dedicated offline directory/entry point; never use the legacy MCP lane.
         pid = manifest["id"]
-        if pid in out:
-            raise PackError("同一技能库中发现重复的集合编号。")
-        out[pid] = (path, pack.digest, manifest)
-    return out
+        if pid in conflicts:
+            continue
+        if pid in entries:
+            del entries[pid]
+            conflicts.add(pid)
+            if pid == wanted:
+                selected = None
+            continue
+        entries[pid] = dict(manifest, revision=pack.digest)
+        if pid == wanted:
+            selected = path, pack
+    return entries, conflicts, invalid, selected
 
 
 def selected_pack(root, pid, digest):
     pid = identifier(pid)
-    for path, pack in iter_packs(root):
-        if pack.digest == digest and pack.manifest["id"] == pid:
-            return path, pack
-    raise PackError("技能集合已更新或移除，请刷新技能库后重试。")
+    _, conflicts, _, selected = scan_packs(root, pid)
+    if pid in conflicts:
+        raise PackError("此技能包有多个版本同时在盘内。请联系发行方保留一个有效版本，再重试。")
+    if selected and selected[1].digest == digest:
+        return selected
+    raise PackError("技能集合已更新或移除。请刷新技能库后重新选择；旧桌面项目需要重新准备。")
 
 
 def activation_token() -> str:
-    path = local_config() / DOC_TOKEN
     try:
+        path = local_config() / DOC_TOKEN
         token = small(path, 256).decode("ascii").strip()
         unb64(token, 32)
         return token
     except (OSError, PackError, UnicodeError):
-        raise PackError("本机缺少有效激活凭据，请联系发行方。") from None
+        raise PackError("本机缺少有效激活凭据。请用发行方发给你的凭据完成激活，再重试。") from None
 
 
 def demo_catalog():
@@ -187,9 +224,21 @@ def authorized_collection(root, pid, client, expected_digest):
     return device.inspect(root)
 
 
+def request_unlock(probe, digest, url, lease_pub):
+    from .lease import LeaseDenied, LeaseUnavailable, unlock
+    token = activation_token()
+    try:
+        return unlock(url, activation_token=token, device_id=probe.id, pack_digest=digest, public_key=lease_pub)
+    except LeaseDenied:
+        raise PackError("当前激活凭据未获这只 U 盘或此版本技能包的许可。请联系发行方核对授权。") from None
+    except LeaseUnavailable:
+        raise PackError("暂时连不上授权服务。请检查网络后重试；若仍失败，请联系发行方。") from None
+    except PackError:
+        raise PackError("授权响应未通过验证。请校对本机时间，或联系发行方检查授权设置。") from None
+
+
 def authorized_bridge(root, pid, client, digest, probe, url, lease_pub):
-    from .lease import unlock
-    unlock(url, activation_token=activation_token(), device_id=probe.id, pack_digest=digest, public_key=lease_pub)
+    request_unlock(probe, digest, url, lease_pub)
     if not probe.present():
         raise PackError("U 盘已拔出，请插回后重试。")
     bridge, prefix = packaged_command()
@@ -218,12 +267,17 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
     probe = authorized_collection(root, pid, client, expected_digest)
     lease_pub, url, clients = config()
     try:
-        cwd = (Path(workspace).expanduser() if workspace else Path.home() / "Documents").resolve(strict=True)
+        default = Path.home() / "Documents"
+        chosen = Path(workspace).expanduser() if workspace else default if default.is_dir() else Path.home()
+        cwd = chosen.resolve(strict=True)
     except OSError:
         raise PackError("工作目录不存在，请选择你现有的文件夹。") from None
     if not cwd.is_dir():
         raise PackError("请选择现有的工作文件夹。")
-    exe = client_exe(client, root, clients)
+    try:
+        exe = client_exe(client, root, clients)
+    except OSError:
+        raise PackError(f"找不到或无法读取 {CLIENT_NAMES[client]}。请用发行方提供的安装器检查客户端，再重试。") from None
     bridge, args, bridge_env = authorized_bridge(root, pid, client, expected_digest, probe, url, lease_pub)
     tmp = tempfile.TemporaryDirectory(prefix="agent-skill-hub-")
     try:
@@ -232,6 +286,12 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
         env = dict(os.environ, **bridge_env)
         env.pop("AGENT_SKILL_HUB_TOKEN", None)
         child = subprocess.Popen(argv, cwd=cwd, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        try:
+            child.wait(timeout=0.7)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise PackError(f"{CLIENT_NAMES[client]} 启动后立即退出。请先单独打开该客户端确认安装和登录，再重试。")
     except BaseException:
         tmp.cleanup()
         raise
@@ -244,7 +304,6 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
 
 
 def bridge_session(root: Path, collection: str, digest: str, client: str, expected_device: str):
-    from .lease import unlock
     probe = device.inspect(root)
     if probe.id != expected_device:
         raise PackError("启动后 USB 设备发生变化。")
@@ -252,8 +311,7 @@ def bridge_session(root: Path, collection: str, digest: str, client: str, expect
     lease_pub, url, _ = config()
 
     def request_lease():
-        return unlock(url, activation_token=activation_token(), device_id=probe.id,
-                      pack_digest=pack.digest, public_key=lease_pub)
+        return request_unlock(probe, pack.digest, url, lease_pub)
 
     grant = request_lease()
 
@@ -284,10 +342,13 @@ def bridge_session(root: Path, collection: str, digest: str, client: str, expect
 class HubServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, root, demo, launcher=start_client, desktop_preparer=prepare_desktop):
+    def __init__(self, root, demo, launcher=start_client, desktop_preparer=prepare_desktop,
+                 commercial_launcher=commercial.start_in_console, commercial_client=None):
         super().__init__(("127.0.0.1", 0), Handler)
         self.root, self.demo, self.launcher = root, demo, launcher
         self.desktop_preparer = desktop_preparer
+        self.commercial_launcher = commercial_launcher
+        self.commercial_client = commercial_client or {}
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host}"
         self.token = secrets.token_urlsafe(32)
@@ -296,14 +357,57 @@ class HubServer(ThreadingHTTPServer):
         self.active = {}
 
     def catalog(self):
-        manifest = demo_catalog() if self.demo else [dict(x[2], revision=x[1]) for x in packs(self.root).values()]
-        return {"collections": manifest, "mode": "demo" if self.demo else "usb"}
+        if self.demo:
+            return {"collections": demo_catalog(), "mode": "demo"}
+        groups, ignored, commercial_error = {}, 0, ""
+        has_commercial_layout = (self.root / "skillpod" / "packs").exists()
+        try:
+            groups, ignored = self.commercial_catalog()
+        except (PackError, OSError) as error:
+            commercial_error = str(error) if isinstance(error, PackError) else "无法读取商业技能包目录。"
+        entries, legacy_notice = {}, ""
+        try:
+            if (self.root / "skill-hub").exists() or not has_commercial_layout:
+                entries, conflicts, invalid, _ = scan_packs(self.root)
+                legacy_notice = pack_warning(conflicts, invalid)
+        except PackError as error:
+            if not has_commercial_layout:
+                raise
+            legacy_notice = str(error)
+        if not entries and not groups and commercial_error:
+            raise PackError(commercial_error)
+        warning = " ".join(filter(None, (legacy_notice, commercial_error, commercial_warning(ignored))))
+        rows = [dict(versions[0], available_versions=len(versions)) for versions in groups.values()]
+        return {"collections": list(entries.values()) + rows, "mode": "usb", "warning": warning}
+
+    def commercial_catalog(self):
+        root = self.root
+        if not (root / "skillpod" / "packs").exists():
+            return {}, 0
+        issuer, wrap = commercial.distribution_trust()
+        return commercial.catalog(root, issuer, wrap, observe=device.inspect_commercial,
+                                  read_grant=lambda path: small(path, 8192))
 
     def detail(self, pid):
         if self.demo:
-            return next((entry for entry in demo_catalog() if entry["id"] == pid), None)
-        entry = packs(self.root).get(pid)
-        return dict(entry[2], revision=entry[1]) if entry else None
+            return next((entry for entry in demo_catalog() if entry["id"] == pid), None), ""
+        entries, conflicts, invalid, _ = scan_packs(self.root)
+        if pid in conflicts:
+            raise PackError("此技能包有多个版本同时在盘内。请联系发行方保留一个有效版本，再重试。")
+        return entries.get(pid), pack_warning(conflicts, invalid)
+
+
+def commercial_warning(ignored):
+    return f"已跳过 {ignored} 个未授权或损坏的商业包版本。" if ignored else ""
+
+
+def pack_warning(conflicts, invalid):
+    reasons = []
+    if invalid:
+        reasons.append(f"{invalid} 个文件未通过验证")
+    if conflicts:
+        reasons.append(f"{len(conflicts)} 个技能包存在版本冲突")
+    return ("已跳过" + "、".join(reasons) + "。其他正常技能包可继续使用；请联系发行方恢复异常包。") if reasons else ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -344,10 +448,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         detail_page = self.path.startswith("/packs/")
         detail_api = self.path.startswith("/api/catalog/")
+        commercial_page = self.path.startswith("/packs/commercial/")
+        commercial_api = self.path.startswith("/api/catalog/commercial/")
         if detail_page or detail_api:
             try:
                 pid = identifier(self.path.rsplit("/", 1)[1])
-                if self.path.count("/") != (3 if detail_api else 2):
+                if self.path.count("/") != (3 if detail_api else 2) + int(commercial_api or commercial_page):
                     raise PackError("invalid route")
             except PackError:
                 self.reply(404, {"error":"没有这个技能包。"})
@@ -356,13 +462,23 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if not detail_api:
                     self.reply(200, self.server.catalog())
-                else:
-                    item = self.server.detail(pid)
-                    if item is None:
-                        self.reply(404, {"error":"这个技能包不在当前目录里，可能已移除。"})
+                elif commercial_api:
+                    groups, ignored = self.server.commercial_catalog() if not self.server.demo else ({}, 0)
+                    versions = groups.get(pid, [])
+                    if not versions:
+                        self.reply(404, {"error":"这只盘没有此技能包的有效授权。"})
                     else:
-                        self.reply(200, {"collection": item, "mode": "demo" if self.server.demo else "usb"})
-            except (OSError, UnicodeError, PackError):
+                        self.reply(200, {"collection": versions[0], "versions": versions, "mode": "usb",
+                                         "warning": commercial_warning(ignored)})
+                else:
+                    item, warning = self.server.detail(pid)
+                    if item is None:
+                        self.reply(409 if warning else 404, {"error":"当前目录中没有这个可用的技能包。" + warning})
+                    else:
+                        self.reply(200, {"collection": item, "mode": "demo" if self.server.demo else "usb", "warning": warning})
+            except PackError as e:
+                self.reply(409, {"error": str(e)})
+            except (OSError, UnicodeError):
                 self.reply(409, {"error":"无法验证盘内技能库。请检查 U 盘、目录和发行方签名。"})
             return
         target = "/" if detail_page else self.path
@@ -382,10 +498,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.valid_host():
             return
-        if self.path not in {"/api/launch", "/api/desktop"}:
+        if self.path not in {"/api/launch", "/api/desktop", "/api/commercial/launch"}:
             self.reply(404, {"error":"操作不存在。"})
             return
         desktop_mode = self.path == "/api/desktop"
+        offline = self.path == "/api/commercial/launch"
         csrf = self.headers.get("X-Hub-CSRF", "")
         if self.headers.get_all("Origin") != [self.server.origin] or not hmac.compare_digest(csrf.encode("iso-8859-1"), self.server.token.encode()):
             self.reply(403, {"status":"blocked","message":"页面会话失效，请从技能库重新打开。"})
@@ -400,9 +517,13 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 8192 or self.headers.get_content_type() != "application/json":
                 raise PackError("请求大小或类型无效。")
             data = parse(self.rfile.read(n))
-            if not isinstance(data, dict) or set(data) != {"collection", "client", "workspace", "revision"}:
+            fields = {"collection", "client", "workspace", "revision"} | ({"version"} if offline else set())
+            if not isinstance(data, dict) or set(data) != fields:
                 raise PackError("选择项无效。")
             pid = identifier(data["collection"])
+            if offline and (self.server.demo or data["client"] != "codex"):
+                raise PackError("商业离线包只支持正式发行版的 Codex CLI。")
+            version = commercial._version(data["version"]) if offline else None
             client, workspace, digest = data["client"], data["workspace"], data["revision"]
             if not isinstance(digest, str) or (digest != "" if self.server.demo else not re.fullmatch(r"[0-9a-f]{64}", digest)):
                 raise PackError("集合版本无效。")
@@ -418,34 +539,47 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"status":"preview","message": ("演示模式：没有创建桌面项目，也没有解锁技能。" if desktop_mode
                                                              else "演示模式：未打开客户端，也没有解锁技能。")})
             return
-        token = (pid, client, desktop_mode)
+        token = ("commercial",) if offline else (pid, client, desktop_mode)
         with self.server.launch_lock:
             current = self.server.active.get(token)
-            if token in self.server.pending or (current is not None and current.poll() is None):
-                self.reply(409, {"status":"blocked","message":"该客户端会话正在准备或已打开。"})
-                return
-            self.server.pending.add(token)
+            busy = token in self.server.pending or (current is not None and current.poll() is None)
+            if not busy:
+                self.server.pending.add(token)
+        if busy:
+            self.reply(409, {"status":"blocked","message":"该客户端会话正在准备或已打开。"})
+            return
         try:
+            status = 200
             if desktop_mode:
                 project = self.server.desktop_preparer(self.server.root, pid, client, workspace, digest)
                 where = "Codex Desktop" if client == "codex" else "Claude Desktop 的本地 Code 页"
-                self.reply(200, {"status":"prepared", "project": str(project),
-                                 "message": f"已准备项目。请在 {where} 中打开下方目录，并按客户端提示确认。"})
-                return
-            child = self.server.launcher(self.server.root, pid, client, workspace, digest)
-            with self.server.launch_lock:
-                self.server.active[token] = child
-            self.reply(200, {"status":"opened","message":f"{CLIENT_NAMES[client]} 已启动。请在客户端确认 agent_skill_hub 已连接，再让它列出当前集合技能。"})
+                payload = {"status":"prepared", "project": str(project),
+                           "message": f"已准备项目。请在 {where} 中打开下方目录，并按客户端提示确认。"}
+            else:
+                child = (self.server.commercial_launcher(self.server.root, pid, version, workspace, digest,
+                                                         **self.server.commercial_client) if offline else
+                         self.server.launcher(self.server.root, pid, client, workspace, digest))
+                if child.poll() is not None:
+                    raise PackError(f"{CLIENT_NAMES[client]} 启动后立即退出。请先单独打开该客户端检查，再重试。")
+                with self.server.launch_lock:
+                    self.server.active[token] = child
+                payload = {"status":"process_started","message": (
+                    "已打开 Codex 命令行，并确认此版本的技能可发现。请在新窗口开始任务；退出后会清理临时技能。"
+                    if offline else
+                    f"已启动 {CLIENT_NAMES[client]} 进程，尚未确认技能连接。请在新会话中确认 agent_skill_hub，然后使用下方指令。")}
         except PackError as e:
             message = str(e)
             if not message or message.isascii():
-                message = "技能未解锁。请确认联网、设备许可和客户端设置后重试。"
-            self.reply(409, {"status":"blocked","message":message[:240]})
+                message = ("商业包未开启。请核对当前 U 盘、购买版本和 Codex 设置。" if offline else
+                           "技能未解锁。请确认联网、设备许可和客户端设置后重试。")
+            status, payload = 409, {"status":"blocked","message":message[:240]}
         except (OSError, UnicodeError, subprocess.SubprocessError):
-            self.reply(409, {"status":"blocked","message":"客户端或本机激活凭据不可用，请检查安装和激活状态。"})
+            status, payload = 409, {"status":"blocked","message":"客户端或本机激活凭据不可用，请检查安装和激活状态。"}
         finally:
             with self.server.launch_lock:
                 self.server.pending.discard(token)
+        # A browser can retry as soon as it reads the receipt, even before this handler returns.
+        self.reply(status, payload)
 
 
 def app_root() -> Path:
@@ -456,7 +590,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="SkillPod")
     subs = parser.add_subparsers(dest="action")
     ui = subs.add_parser("ui")
-    ui.add_argument("--root", type=Path, default=app_root())
+    ui.add_argument("--root", type=Path)
+    ui.add_argument("--codex", type=Path)
+    ui.add_argument("--codex-home", type=Path)
     ui.add_argument("--demo", action="store_true")
     ui.add_argument("--no-browser", action="store_true")
     fingerprint = subs.add_parser("fingerprint")
@@ -467,21 +603,35 @@ def main(argv=None):
     bridge.add_argument("--digest", required=True)
     bridge.add_argument("--client", choices=sorted(CLIENTS), required=True)
     bridge.add_argument("--device", required=True)
+    commercial.add_parser(subs)
     args = parser.parse_args(argv)
     try:
+        if args.action == "commercial":
+            return commercial.main(args, app_root())
         if args.action == "fingerprint":
             print(device.inspect(args.root.resolve(strict=True)).id)
         elif args.action == "bridge":
             bridge_session(args.root.resolve(strict=True), args.collection, args.digest, args.client, args.device)
         else:
-            with HubServer(getattr(args, "root", app_root()).resolve(), getattr(args, "demo", False)) as server:
+            root = getattr(args, "root", None) or app_root()
+            if getattr(args, "root", None) is None and root.name.casefold() == "skillpod" and os.name == "nt":
+                root = Path(root.anchor)
+            client = {"codex": getattr(args, "codex", None), "codex_home": getattr(args, "codex_home", None)}
+            with HubServer(root.resolve(), getattr(args, "demo", False), commercial_client=client) as server:
                 print(server.origin, flush=True)
                 if not getattr(args, "no_browser", False):
                     webbrowser.open(server.origin)
                 server.serve_forever()
     except KeyboardInterrupt:
         return 0
-    except (OSError, PackError, KeyError, UnicodeError):
+    except PackError as e:
+        message = str(e)
+        if message and not message.isascii():
+            print(message[:240], file=sys.stderr)
+            return 1
+        print("SkillPod 无法打开：请检查 U 盘、激活状态与合集签名。", file=sys.stderr)
+        return 1
+    except (OSError, KeyError, UnicodeError):
         print("SkillPod 无法打开：请检查 U 盘、激活状态与合集签名。", file=sys.stderr)
         return 1
     return 0

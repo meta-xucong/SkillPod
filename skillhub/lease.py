@@ -28,6 +28,14 @@ _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 _DEVICE = re.compile(r"[A-Za-z0-9_.:-]{1,160}\Z")
 _DOMAIN = b"agent-skill-hub:lease:1\x00"
 
+
+class LeaseDenied(PackError):
+    pass
+
+
+class LeaseUnavailable(PackError):
+    pass
+
 def _matches(regex, data):
     return isinstance(data, str) and regex.fullmatch(data) is not None
 
@@ -98,10 +106,10 @@ def unlock(url, *, activation_token, device_id, pack_digest, public_key, timeout
                 raise PackError("authorization response exceeds size limit")
     except urllib.error.HTTPError as e:
         if e.code == 403:
-            raise PackError("device or collection authorization denied") from None
-        raise PackError("authorization service unavailable") from None
+            raise LeaseDenied("device or collection authorization denied") from None
+        raise LeaseUnavailable("authorization service unavailable") from None
     except (OSError, ValueError, urllib.error.URLError):
-        raise PackError("authorization service unavailable") from None
+        raise LeaseUnavailable("authorization service unavailable") from None
     return _validate_response(parse(result), body, public_key)
 
 def issue(config, token, body, now=None):

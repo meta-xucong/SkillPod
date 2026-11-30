@@ -63,3 +63,9 @@ def inspect(root: Path) -> Device:
         raise PackError("检测期间 U 盘发生变化，请重试。")
     fingerprint = hashlib.sha256(f"usb-v1:{serial:08x}:{hardware}".encode()).hexdigest()
     return Device(root, fingerprint, serial)
+
+
+def inspect_commercial(root: Path) -> Device:
+    if root != Path(root.anchor):
+        raise PackError("请指定购买授权的 U 盘卷根目录，例如 E:\\。")
+    return inspect(root)

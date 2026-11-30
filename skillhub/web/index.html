@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="hub-csrf" content="{{HUB_CSRF}}">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light">
   <title>SkillPod · AGENT 技舱</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
@@ -13,8 +13,8 @@
 <a class="skip" href="#main">跳到主要内容</a>
 <header class="site-header shell">
   <a class="brand" href="/" aria-label="SkillPod · AGENT 技舱首页">
-    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="m5 24 9.5-17h5L27 24h-5.9l-1.5-3.7h-6.5l-2 3.7H5Z" fill="currentColor"/><path d="m15 16.4 2.6-4.9 1.8 4.9H15Z" fill="#10272c"/></svg></span>
-    <span>AGENT <b>技舱</b></span>
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="m5 24 9.5-17h5L27 24h-5.9l-1.5-3.7h-6.5l-2 3.7H5Z" fill="currentColor"/><path d="m15 16.4 2.6-4.9 1.8 4.9H15Z" fill="#e8edff"/></svg></span>
+    <span class="wordmark">SkillPod <b>技舱</b></span>
   </a>
   <span class="mode" id="mode"><span class="led" aria-hidden="true"></span><span id="mode-label">正在读取目录</span></span>
 </header>
@@ -28,37 +28,24 @@
   <div id="store" hidden>
   <section class="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <p class="eyebrow"><span class="spark" aria-hidden="true"></span> SKILLPOD</p>
-      <h1 id="hero-title">随盘带走你的<br><em>AI 工作套件</em></h1>
-      <p>像逛商店一样挑选技能包。<br class="wide"> 点进卡片，看案例，再选客户端安装到本次会话。</p>
+      <p class="eyebrow">随盘技能库</p>
+      <h1 id="hero-title">把你的工作流，<br><em>随身带走。</em></h1>
+      <p>从 U 盘挑选技能包，看看能做什么，<br class="wide">再在 Codex 或 Claude Code 中使用。</p>
     </div>
-    <svg class="hero-mark" viewBox="0 0 540 318" aria-hidden="true">
-      <defs>
-        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#132b31"/><stop offset="1" stop-color="#0b1820"/></linearGradient>
-        <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#83e8dc"/><stop offset=".9" stop-color="#24454f"/></linearGradient>
-        <pattern id="dotfield" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#517b86" opacity=".37"/></pattern>
-      </defs>
-      <path d="M0 0h540v318H0z" fill="url(#dotfield)"/>
-      <circle cx="316" cy="158" r="129" fill="none" stroke="#33505d" stroke-dasharray="2 7"/>
-      <circle cx="316" cy="158" r="112" fill="none" stroke="#2d4a56"/>
-      <path d="M316 27v262M169 158h299" stroke="#28434f" stroke-dasharray="4 6"/>
-      <path d="M173 105h35l24 22M395 211l20 20h56M157 228h42l40-24M393 102h61l17-17" fill="none" stroke="#477780"/>
-      <path d="m140 224 8 0m-4-4v8m324 2 8 0m-4-4v8m-6-151 8 0m-4-4v8m-304 21 8 0m-4-4v8" stroke="#70c8c2"/>
-      <g transform="translate(313 152) rotate(-26)">
-       <rect x="-98" y="-38" width="178" height="76" rx="19" fill="#050b10" opacity=".7" transform="translate(5 11)"/>
-       <rect x="49" y="-25" width="65" height="50" rx="9" fill="#1e3740" stroke="#63949b"/>
-       <path d="M83-25v50m10-50v50" stroke="#406770"/>
-       <rect x="-98" y="-41" width="176" height="82" rx="19" fill="url(#glass)" stroke="url(#edge)" stroke-width="2"/>
-       <rect x="-90" y="-33" width="160" height="66" rx="13" fill="none" stroke="#315761"/>
-       <path d="m-32 17 18-33h10l16 33H.9l-3.1-7.1h-12.3l-3.9 7.1H-32Zm21-14.4h7l-3-8.1-4 8.1Z" fill="#95f0db"/>
-       <circle cx="49" cy="0" r="3.3" fill="#8ff4dc"/>
-      </g>
-      <path d="M62 244h78m-62 11h62m350-187h27m-27 10h16" stroke="#3d6270"/>
-    </svg>
+    <div class="hero-mark" aria-hidden="true">
+      <div class="hero-aura"></div>
+      <div class="glass-tower">
+        <span class="glass-slab slab-bottom"></span>
+        <span class="glass-slab slab-middle"></span>
+        <span class="glass-slab slab-top">
+          <svg viewBox="0 0 32 32" fill="none"><path d="m5 24 9.5-17h5L27 24h-5.9l-1.5-3.7h-6.5l-2 3.7H5Z" fill="currentColor"/><path d="m15 16.4 2.6-4.9 1.8 4.9H15Z" fill="#edf1ff"/></svg>
+        </span>
+      </div>
+    </div>
   </section>
   <section class="library" aria-labelledby="library-title">
     <div class="section-head">
-      <div><p class="eyebrow">SKILL PACKS</p><h2 id="library-title">全部技能包</h2></div>
+      <h2 id="library-title">全部技能包</h2>
       <p id="count" class="count" aria-live="polite"></p>
     </div>
     <div id="collections" class="collections" aria-label="技能包目录"></div>
@@ -67,33 +54,35 @@
   <section id="detail" class="detail" aria-labelledby="detail-title" hidden>
       <div class="detail-top">
         <div>
-          <p class="eyebrow">SKILL PACK</p>
+          <p class="eyebrow">技能包</p>
           <h1 id="detail-title" tabindex="-1"></h1>
           <p id="detail-summary" class="muted"></p>
         </div>
         <span id="pack-version" class="version" hidden></span>
       </div>
       <div class="detail-grid">
-        <section aria-labelledby="included-title">
-          <h2>应用案例</h2>
+        <section class="detail-pane case-pane" aria-labelledby="case-title">
+          <h2 id="case-title">应用案例</h2>
           <ul id="cases" class="cases"></ul>
-          <h2 id="included-title">包内技能</h2>
-          <ul id="skills" class="skills"></ul>
         </section>
-        <section id="launch-panel" class="launch" aria-labelledby="start-title">
-          <h2 id="start-title">一键安装到会话</h2>
-          <p class="muted">在当前 U 盘读取此包，授权后接入新命令行会话。不下载第三方程序、不改全局技能。桌面版需打开生成的项目目录。</p>
+        <section id="launch-panel" class="detail-pane launch" aria-labelledby="start-title">
+          <h2 id="start-title">使用此技能包</h2>
+          <p class="muted" id="launch-intro">从当前 U 盘读取，授权后接入新命令行会话。不联网下载技能包，不修改全局设置。</p>
+          <div class="workspace" id="version-picker" hidden>
+            <label for="pack-choice">选择此盘已授权的版本</label>
+            <select id="pack-choice"></select>
+          </div>
           <details class="workspace">
             <summary>选择工作目录（可选）</summary>
             <label for="workspace">本机目录路径</label>
             <input id="workspace" type="text" autocomplete="off" spellcheck="false" placeholder="例如 D:\我的项目" maxlength="1024">
-            <small>留空时使用技能库启动时指定的工作目录。</small>
+            <small id="workspace-help">留空时使用「文档」目录；不存在时使用用户目录。</small>
           </details>
           <div class="actions">
-            <button type="button" class="start primary" data-client="codex">安装到 Codex <span aria-hidden="true">↗</span></button>
-            <button type="button" class="start secondary" data-client="claude">安装到 Claude Code <span aria-hidden="true">↗</span></button>
+            <button type="button" class="start primary" data-client="codex">在 Codex 中使用 <span aria-hidden="true">↗</span></button>
+            <button type="button" class="start secondary" data-client="claude">在 Claude Code 中使用 <span aria-hidden="true">↗</span></button>
           </div>
-          <details class="workspace desktop-mode">
+          <details class="workspace desktop-mode" id="desktop-mode">
             <summary>使用桌面版（需在客户端打开目录）</summary>
             <p class="muted">不会修改原有项目或客户端全局配置。</p>
             <div class="actions">
@@ -103,15 +92,27 @@
           </details>
           <div id="prepared-desktop" class="workspace" hidden>
             <label for="desktop-project">在桌面客户端打开此目录</label>
-            <input id="desktop-project" type="text" readonly spellcheck="false">
+            <div class="copy-row">
+              <input id="desktop-project" type="text" readonly spellcheck="false">
+              <button id="copy-project" class="quiet" type="button">复制</button>
+            </div>
+            <small id="copy-feedback" role="status"></small>
           </div>
           <p class="status" id="launch-status" role="status" aria-live="polite" hidden></p>
+          <div id="first-use" class="workspace" hidden>
+            <label for="first-use-prompt">把这段话复制到已连接的新会话</label>
+            <textarea id="first-use-prompt" rows="4" readonly>请用 agent_skill_hub 列出当前会话可用的技能。等我说明任务后，再读取匹配的技能说明并告诉我需要准备哪些资料。未经我确认，不要上传资料或对外发布。</textarea>
+          </div>
+        </section>
+        <section class="detail-pane skills-pane" aria-labelledby="included-title">
+          <h2 id="included-title">包内技能</h2>
+          <ul id="skills" class="skills"></ul>
         </section>
       </div>
   </section>
 </main>
 <footer class="shell site-footer">
-  <span>SKILLPOD <span class="footer-dot" aria-hidden="true">·</span> 随盘技能库</span>
+  <span>SkillPod <span class="footer-dot" aria-hidden="true">·</span> 随盘技能库</span>
   <span>公开简介可浏览，受保护内容按需解锁。</span>
 </footer>
 </body>
