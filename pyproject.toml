@@ -13,4 +13,4 @@ agent-skill-issuer = "skillhub.issuer:main"
 [tool.setuptools.packages.find]
 include = ["skillhub*"]
 [tool.setuptools.package-data]
-skillhub = ["web/*"]
+skillhub = ["web/*", "video_runtime/*"]

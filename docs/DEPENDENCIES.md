@@ -8,6 +8,8 @@ Hub 的包格式不认识厂商、题材、工具或文件后缀。视频与办�
 | HyperFrames | [已发布版 v0.9.106](https://github.com/heygen-com/hyperframes/tree/v0.9.106/skills)；组织基础技能、CLI、组件参考和媒体使用参考 | HTML 剪辑、时间线预览和渲染。上游带 [Apache-2.0 LICENSE](https://github.com/heygen-com/hyperframes/blob/v0.9.106/LICENSE)，打包保留许可证和适用的 NOTICE。上游文档包含依赖账号、费用或可选云服务的功能；打包不会登录、生成或付款。 |
 | Remotion Agent Skills | [a3f4098](https://github.com/remotion-dev/skills/tree/a3f4098a2afd0e13f6a6f8c8760e275f75457ea9/skills/remotion-best-practices)，路由器及正式嵌套参考，版本 4.0.547 | 动效、React 图形、字幕版式及 Remotion 渲染。可在符合自身权利的评估环境生成完整包；不随本仓库、客户发行盘默认再分发。锁定提交无 LICENSE，公开的[再分发权限问题](https://github.com/remotion-dev/skills/issues/28)未见维护者明确答复。Remotion 引擎另受[官方许可](https://www.remotion.dev/license)约束，不能以技能包加密替代许可。 |
 
+> 本页原组包路径面向旧在线 MCP 版。新版独立商业包与可内置的 MIT Remotion 来源见 [视频完整版](VIDEO-FULL-RELEASE.md)。
+
 ## 发行端复现
 
 在项目根执行，建议使用 `python -m examples.assemble_collections`，不需要改全局 Python 路径。输出是待加密的内部发包材料，放在私有目录；不在公开仓库或客户盘上生成。

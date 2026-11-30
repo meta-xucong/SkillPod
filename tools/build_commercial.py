@@ -23,7 +23,8 @@ def main():
         trust.write_bytes(canonical({"issuer": b64(read_key(args.public_key)), "wrap": b64(read_key(args.wrap_key))}))
         for name, source, extras in (
                 ("SkillPod", "skillhub/entry.py",
-                 ["--add-data", f"{trust}:skillhub", "--add-data", "skillhub/web:skillhub/web"]),
+                 ["--add-data", f"{trust}:skillhub", "--add-data", "skillhub/web:skillhub/web",
+                  "--add-data", "skillhub/video_runtime:skillhub/video_runtime"]),
                 ("SkillPodSigner", "skillhub/signer_entry.py", [])):
             # No private signing seed is an input to a build. The operator and
             # customer executables are separated so they cannot ship together by accident.

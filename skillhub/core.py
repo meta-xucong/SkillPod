@@ -84,10 +84,12 @@ def _text(value, maximum):
 
 def validate_manifest(manifest):
     required = {"id", "title", "summary", "version", "skills"}
-    if not isinstance(manifest, dict) or not required <= set(manifest) <= required | {"cases", "protection", "public_dependencies"}:
+    if not isinstance(manifest, dict) or not required <= set(manifest) <= required | {"cases", "protection", "public_dependencies", "runtime"}:
         raise PackError("invalid object fields")
     if "protection" in manifest and manifest["protection"] != LOCAL_COMMERCIAL:
         raise PackError("invalid protection mode")
+    if "runtime" in manifest and (manifest["runtime"] != "video-v1" or manifest.get("protection") != LOCAL_COMMERCIAL):
+        raise PackError("unknown or unauthorized runtime")
     if "cases" in manifest:
         cases = manifest["cases"]
         if not isinstance(cases, list) or len(cases) > 12:

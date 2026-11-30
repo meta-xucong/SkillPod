@@ -306,7 +306,11 @@ def native_project(state, pack, open_vault, *, discover=None, workspace=None):
                     "# SkillPod session workspace\n"
                     "This project directory is temporary and deleted when Codex exits. "
                     "Save deliverables and project changes under this user-selected persistent directory instead:\n"
-                    f"{workspace}\n", encoding="utf-8")
+                    f"{workspace}\n"
+                    + ("\nUse only the provisioned local video commands and browser. "
+                       "Do not run upstream usage beacons, send media to cloud services, "
+                       "install global skills, or fetch another renderer without user authorization.\n"
+                       if manifest.get("runtime") == "video-v1" else ""), encoding="utf-8")
             if dependencies and discover is None:
                 raise PackError("必须用同一个 Codex 配置检测预装技能。")
             if discover is not None:
@@ -334,10 +338,12 @@ def native_project(state, pack, open_vault, *, discover=None, workspace=None):
             _cleanup(project)
 
 
-def run_codex(state, pack, vault, exe, workspace=None, *, codex_home=None, start=subprocess.Popen, discover_skills=...):
+def run_codex(state, pack, vault, exe, workspace=None, *, codex_home=None, start=subprocess.Popen, discover_skills=..., runtime_env=None):
     from .discovery import codex_skills
     extra = ["--add-dir", str(workspace)] if workspace else []
-    env = {"env": dict(os.environ, CODEX_HOME=str(codex_home))} if codex_home is not None else {}
+    env = {"env": dict(runtime_env or os.environ)} if runtime_env is not None or codex_home is not None else {}
+    if codex_home is not None:
+        env["env"]["CODEX_HOME"] = str(codex_home)
     if discover_skills is ...:
         discover_skills = codex_skills
     def discover(project):
@@ -470,7 +476,14 @@ def use(root, name, version, *, codex=None, codex_home=None, workspace=None,
                 return child.__exit__(*exc)
 
         return GuardedChild()
-    return run_codex(state, pack, open_vault, exe, workspace, codex_home=profile, start=spawn)
+    runtime_env = None
+    if pack.manifest.get("runtime") == "video-v1":
+        from .video_tools import ensure
+        # Never fetch dependencies for an unlicensed or replaced disk.
+        open_vault(pack)
+        runtime_env = ensure(state)
+    return run_codex(state, pack, open_vault, exe, workspace, codex_home=profile, start=spawn,
+                     runtime_env=runtime_env)
 
 
 def start_in_console(root, name, version, workspace, digest, **client):

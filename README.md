@@ -25,6 +25,10 @@ python -m skillhub.entry ui --demo
 
 商业 Skill 单独购买、单独签发，随购买授权的 U 盘使用。独立签发工具不依赖 AGENT 注册机或账号，按包和版本签发；公开依赖和现有预装照旧。详见 [Windows 独立签发与验收](docs/LOCAL-COMMERCIAL.md) 和 [商业链路审计](docs/COMMERCIAL-AUDIT.md)。下面的公开 EXE 构建不含商业信任配置，不能用于真盘商业包验收；实测须按独立签发文档用测试密钥构建两套 EXE。
 
+## 视频完整版
+
+[视频完整版组包与 Windows 一键配置](docs/VIDEO-FULL-RELEASE.md)包含 22 个工作流及公开 Skills。首次配置本地运行时需要联网；只有真实试渲染通过后才启动。
+
 ## 全套资料
 
 - [产品蓝图](docs/BLUEPRINT.md)

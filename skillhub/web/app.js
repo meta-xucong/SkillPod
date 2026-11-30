@@ -85,7 +85,9 @@ function renderDetail(collection, mode) {
   selected = collection;
   if (offline) {
     byId("desktop-mode").hidden = true;
-    byId("launch-intro").textContent = "此版本随盘授权，只在 Codex 命令行会话中加载，不改动预装技能。";
+    byId("launch-intro").textContent = collection.runtime === "video-v1" ?
+      "首次使用需联网配置本地视频工具，并通过两段试渲染。之后复用已配置的环境，不改动预装技能。" :
+      "此版本随盘授权，只在 Codex 命令行会话中加载，不改动预装技能。";
     byId("workspace-help").textContent = "留空使用用户目录下的 SkillPod-Output。请把成片和项目输出保存到该工作目录。";
   }
   document.title = `${collection.title} · SkillPod`;
@@ -199,7 +201,7 @@ async function launch(client, desktop = false) {
   byId("workspace").disabled = true;
   choice.disabled = true;
   syncActions();
-  setStatus(`正在为 ${names[client]} 准备技能…`);
+  setStatus(selected.runtime === "video-v1" ? "正在检查视频工具。首次配置及试渲染可能需要几分钟，请勿拔盘。" : `正在为 ${names[client]} 准备技能…`);
   const token = document.querySelector('meta[name="hub-csrf"]').content;
   try {
     const response = await fetch(offline ? "/api/commercial/launch" : desktop ? "/api/desktop" : "/api/launch", {
