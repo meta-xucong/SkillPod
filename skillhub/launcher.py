@@ -1,4 +1,4 @@
-"""Standalone Windows front door and per-session CLI adapters."""
+"""Standalone Windows front door and per-session CLI and desktop project adapters."""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +17,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import device, mcp
+from . import desktop, device, mcp
 from .core import CLIENTS, MAX_PACK, Pack, PackError, identifier, parse, unb64
 
 UI = Path(__file__).with_name("web")
@@ -156,7 +156,7 @@ def client_argv(client, exe, bridge, args, mcp_file, environment=None):
     raise PackError("不支持该客户端。")
 
 
-def start_client(root: Path, pid, client, workspace, expected_digest):
+def authorized_collection(root, pid, client, expected_digest):
     if client not in CLIENTS:
         raise PackError("不支持该客户端。")
     if os.name != "nt":
@@ -166,9 +166,39 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
         raise PackError("技能集合已更新，请刷新技能库后重试。")
     if not any(client in item["clients"] for item in selected[2]["skills"]):
         raise PackError("这个集合尚不支持所选客户端。")
-    probe = device.inspect(root)
-    _, _, lease_pub, url, clients = config(root)
+    return device.inspect(root)
+
+
+def authorized_bridge(root, pid, client, digest, probe, url, lease_pub):
     from .lease import unlock
+    unlock(url, activation_token=activation_token(), device_id=probe.id, pack_digest=digest, public_key=lease_pub)
+    if not probe.present():
+        raise PackError("U 盘已拔出，请插回后重试。")
+    bridge, prefix = packaged_command()
+    args = prefix + ["bridge", "--root", str(root), "--collection", pid, "--digest", digest,
+                     "--client", client, "--device", probe.id]
+    env = {"LOCALAPPDATA": str(local_config().parent)}
+    if getattr(sys, "frozen", False):
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return bridge, args, env
+
+
+def prepare_desktop(root: Path, pid, client, workspace, expected_digest):
+    if workspace:
+        raise PackError("桌面交接使用独立项目目录，不写入现有项目。")
+    probe = authorized_collection(root, pid, client, expected_digest)
+    _, _, lease_pub, url, _ = config(root)
+    bridge, args, env = authorized_bridge(root, pid, client, expected_digest, probe, url, lease_pub)
+    # Do not make the credentials directory a parent of a trusted model workspace.
+    project_root = local_config().parent / "SkillPodProjects"
+    project_root.mkdir(exist_ok=True)
+    _plain(project_root, directory=True)
+    return desktop.write_project(project_root, client, bridge, args, env)
+
+
+def start_client(root: Path, pid, client, workspace, expected_digest):
+    probe = authorized_collection(root, pid, client, expected_digest)
+    _, _, lease_pub, url, clients = config(root)
     try:
         cwd = (Path(workspace).expanduser() if workspace else Path.home() / "Documents").resolve(strict=True)
     except OSError:
@@ -176,17 +206,11 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
     if not cwd.is_dir():
         raise PackError("请选择现有的工作文件夹。")
     exe = client_exe(client, root, clients)
-    # Verify account/pack allowance without launching a model or writing a key.
-    unlock(url, activation_token=activation_token(), device_id=probe.id, pack_digest=expected_digest, public_key=lease_pub)
-    if not probe.present():
-        raise PackError("U 盘已拔出，请插回后重试。")
-    bridge, prefix = packaged_command()
-    args = prefix + ["bridge", "--root", str(root), "--collection", pid, "--digest", expected_digest,
-                     "--client", client, "--device", probe.id]
+    bridge, args, bridge_env = authorized_bridge(root, pid, client, expected_digest, probe, url, lease_pub)
     tmp = tempfile.TemporaryDirectory(prefix="agent-skill-hub-")
     try:
         argv = client_argv(client, exe, bridge, args, Path(tmp.name) / "mcp.json",
-                           {"LOCALAPPDATA": str(local_config().parent), **({"PYINSTALLER_RESET_ENVIRONMENT": "1"} if getattr(sys, "frozen", False) else {})})
+                           bridge_env)
         env = {k: v for k, v in os.environ.items() if k not in {"AGENT_SKILL_HUB_TOKEN"}}
         if getattr(sys, "frozen", False):
             env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
@@ -241,9 +265,10 @@ def bridge_session(root: Path, collection: str, digest: str, client: str, expect
 class HubServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, root, demo, launcher=start_client):
+    def __init__(self, root, demo, launcher=start_client, desktop_preparer=prepare_desktop):
         super().__init__(("127.0.0.1", 0), Handler)
         self.root, self.demo, self.launcher = root, demo, launcher
+        self.desktop_preparer = desktop_preparer
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host}"
         self.token = secrets.token_urlsafe(32)
@@ -314,9 +339,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.valid_host():
             return
-        if self.path != "/api/launch":
+        if self.path not in {"/api/launch", "/api/desktop"}:
             self.reply(404, {"error":"操作不存在。"})
             return
+        desktop_mode = self.path == "/api/desktop"
         csrf = self.headers.get("X-Hub-CSRF", "")
         if self.headers.get_all("Origin") != [self.server.origin] or not hmac.compare_digest(csrf.encode("iso-8859-1"), self.server.token.encode()):
             self.reply(403, {"status":"blocked","message":"页面会话失效，请从技能库重新打开。"})
@@ -337,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
             client, workspace, digest = data["client"], data["workspace"], data["revision"]
             if not isinstance(digest, str) or (digest != "" if self.server.demo else not re.fullmatch(r"[0-9a-f]{64}", digest)):
                 raise PackError("集合版本无效。")
-            if not isinstance(client,str) or client not in CLIENTS or not isinstance(workspace,str) or "\x00" in workspace or len(workspace) > 2048:
+            if not isinstance(client,str) or client not in CLIENTS or not isinstance(workspace,str) or "\x00" in workspace or len(workspace) > 2048 or (desktop_mode and workspace):
                 raise PackError("客户端或工作目录无效。")
         except (OSError, ValueError):
             self.reply(400, {"status":"blocked","message":"请求无效，请重新选择。"})
@@ -346,9 +372,10 @@ class Handler(BaseHTTPRequestHandler):
             if not any(x["id"] == pid and any(client in s["clients"] for s in x["skills"]) for x in demo_catalog()):
                 self.reply(404, {"status":"blocked","message":"没有该集合或客户端。"})
                 return
-            self.reply(200, {"status":"preview","message":"演示模式：未打开客户端，也没有解锁技能。"})
+            self.reply(200, {"status":"preview","message": ("演示模式：没有创建桌面项目，也没有解锁技能。" if desktop_mode
+                                                             else "演示模式：未打开客户端，也没有解锁技能。")})
             return
-        token = (pid, client)
+        token = (pid, client, desktop_mode)
         with self.server.launch_lock:
             current = self.server.active.get(token)
             if token in self.server.pending or (current is not None and current.poll() is None):
@@ -356,6 +383,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.server.pending.add(token)
         try:
+            if desktop_mode:
+                project = self.server.desktop_preparer(self.server.root, pid, client, workspace, digest)
+                where = "Codex Desktop" if client == "codex" else "Claude Desktop 的本地 Code 页"
+                self.reply(200, {"status":"prepared", "project": str(project),
+                                 "message": f"已准备项目。请在 {where} 中打开下方目录，并按客户端提示确认。"})
+                return
             child = self.server.launcher(self.server.root, pid, client, workspace, digest)
             with self.server.launch_lock:
                 self.server.active[token] = child

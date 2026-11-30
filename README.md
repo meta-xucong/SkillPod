@@ -15,6 +15,8 @@ python -m skillhub.entry ui --demo
 
 演示模式不连接账号、不解锁、不开启实际客户端。选「视频制作」或「办公整理」查看详情；双端按钮会明确提示这是界面预览。真正上盘按 [部署手册](docs/DEPLOY.md) 配置。
 
+桌面客户端目前可通过独立项目目录接入候选配置，不会自动打开管理器或修改全局设置。见[桌面接入说明](docs/DESKTOP-HANDOFF.md)。
+
 ## 全套资料
 
 - [产品蓝图](docs/BLUEPRINT.md)

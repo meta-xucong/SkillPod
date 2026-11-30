@@ -15,8 +15,10 @@ from skillhub.launcher import HubServer, client_argv, client_exe, packs
 
 
 class HttpTests(unittest.TestCase):
-    def fixture(self, demo, launcher=None):
+    def fixture(self, demo, launcher=None, desktop_preparer=None):
         kwargs = {"launcher": launcher} if launcher else {}
+        if desktop_preparer:
+            kwargs["desktop_preparer"] = desktop_preparer
         self.s = HubServer(Path.cwd(), demo, **kwargs)
         self.t = threading.Thread(target=self.s.serve_forever, daemon=True)
         self.t.start()
@@ -50,6 +52,9 @@ class HttpTests(unittest.TestCase):
         code, body, _ = self.request("POST", "/api/launch", data, **h, Origin=self.s.origin)
         self.assertEqual((code, json.loads(body)["status"]), (200, "preview"))
         self.assertEqual(self.request("POST", "/api/launch", dict(data, revision="fake"), **h, Origin=self.s.origin)[0],400)
+        code, body, _ = self.request("POST", "/api/desktop", data, **h, Origin=self.s.origin)
+        self.assertEqual((code, json.loads(body)["status"]), (200, "preview"))
+        self.assertNotIn("project", json.loads(body))
 
     def test_launch_uses_request_snapshot_and_no_duplicate_process(self):
         calls = []
@@ -65,6 +70,23 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST","/api/launch",data,**h)[0],200)
         self.assertEqual(self.request("POST","/api/launch",dict(data,revision="b"*64),**h)[0],409)
         self.assertEqual(calls,[("office","claude","a"*64)])
+
+    def test_desktop_api_checks_origin_and_returns_prepared_not_opened(self):
+        results = []
+        def prepare(root, pid, client, workspace, digest):
+            results.append((pid, client, workspace, digest))
+            return Path("isolated-desktop")
+        self.fixture(False, desktop_preparer=prepare)
+        headers = {"Content-Type":"application/json","X-Hub-CSRF":self.s.token}
+        data = dict(collection="office",client="claude",workspace="",revision="a"*64)
+        self.assertEqual(self.request("POST","/api/desktop",data,**headers,Origin="http://bad.invalid")[0],403)
+        self.assertEqual(self.request("POST","/api/desktop",dict(data, workspace="existing"),**headers,Origin=self.s.origin)[0],400)
+        self.assertEqual(results, [])
+        code, payload, _ = self.request("POST","/api/desktop",data,**headers,Origin=self.s.origin)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(payload)["status"], "prepared")
+        self.assertEqual(json.loads(payload)["project"], "isolated-desktop")
+        self.assertEqual(results, [("office","claude","","a"*64)])
 
     def test_catalog_uses_host_trust_not_usb_override(self):
         with tempfile.TemporaryDirectory() as tmp:

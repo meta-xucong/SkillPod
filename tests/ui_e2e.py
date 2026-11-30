@@ -60,7 +60,10 @@ class FixtureServer(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append((self.path, self.headers.get("X-Hub-CSRF"), data))
         time.sleep(self.server.delay)
-        self.json({"status": self.server.result, "message": self.server.result_message},
+        payload = {"status": self.server.result, "message": self.server.result_message}
+        if self.server.result == "prepared":
+            payload["project"] = "C:/SkillPod/项目 中文"
+        self.json(payload,
                   409 if self.server.result == "blocked" else 200)
 
 
@@ -157,6 +160,21 @@ class BrowserTest(unittest.TestCase):
         page.locator(".start:enabled").first.click()
         expect(page.get_by_text("演示模式：未打开客户端，也没有解锁技能。", exact=True)).to_be_visible()
         self.assertFalse([issue for issue in issues if "404" not in issue], issues)
+
+    def test_desktop_project_is_not_reported_as_launched(self):
+        self.server.mode = "usb"
+        self.server.result = "prepared"
+        self.server.result_message = "已准备项目，尚未打开客户端。"
+        page = self.page(320, 900)
+        page.goto(self.url)
+        page.get_by_role("button", name="视频剪辑", exact=False).click()
+        page.get_by_text("使用桌面版（需在客户端打开目录）", exact=True).click()
+        page.get_by_role("button", name="准备 Claude 桌面项目").click()
+        expect(page.get_by_label("在桌面客户端打开此目录")).to_have_value("C:/SkillPod/项目 中文")
+        expect(page.get_by_text("已准备项目，尚未打开客户端。", exact=True)).to_be_visible()
+        self.expect_no_overflow(page)
+        self.assertEqual(self.server.requests, [("/api/desktop", "fixture-token",
+                                                {"collection":"video", "revision":"a"*64, "client":"claude", "workspace":""})])
 
     def test_mobile_and_blocked_message(self):
         self.server.mode = "usb"

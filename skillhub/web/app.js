@@ -4,7 +4,12 @@ const collections = byId("collections");
 const detail = byId("detail");
 const status = byId("launch-status");
 const note = byId("catalog-status");
-const startButtons = [...document.querySelectorAll(".start")];
+const startButtons = [...document.querySelectorAll(".start, .desktop-start")];
+const desktopProject = byId("desktop-project");
+function setProject(path = "") {
+  desktopProject.value = path;
+  byId("prepared-desktop").hidden = !path;
+}
 const names = {codex: "Codex", claude: "Claude Code"};
 let selected = null, selectedCard = null, pending = false, mode = "";
 
@@ -44,6 +49,7 @@ function syncActions() {
     const client = button.dataset.client;
     const enabled = selected && compatible(selected, client);
     button.disabled = pending || !enabled;
+    if (button.classList.contains("desktop-start")) continue;
     button.firstChild.nodeValue = pending && enabled ? "正在准备… " :
       enabled ? `用 ${names[client]} 开始 ` : `${names[client]} 不可用 `;
   }
@@ -67,6 +73,7 @@ function select(collection, card) {
   });
   if (!items.length) items.push(node("li", "muted", "发布方未在此集合中包含技能。"));
   byId("skills").replaceChildren(...items);
+  setProject();
   setStatus(mode === "demo" ? "演示模式：体验流程，不会开启真实客户端。" : "");
   syncActions();
   detail.hidden = false;
@@ -129,9 +136,10 @@ async function loadCatalog() {
     note.append(document.createTextNode(" "), retry);
   }
 }
-async function launch(client) {
+async function launch(client, desktop = false) {
   if (pending || !selected || !compatible(selected, client)) return;
   pending = true;
+  setProject();
   byId("close-detail").disabled = true;
   for (const card of collections.children) card.disabled = true;
   byId("workspace").disabled = true;
@@ -139,14 +147,19 @@ async function launch(client) {
   setStatus(`正在为 ${names[client]} 准备技能…`);
   const token = document.querySelector('meta[name="hub-csrf"]').content;
   try {
-    const response = await fetch("/api/launch", {
+    const response = await fetch(desktop ? "/api/desktop" : "/api/launch", {
       method:"POST", credentials:"same-origin", cache:"no-store",
       headers:{"Content-Type":"application/json", "X-Hub-CSRF":token},
-      body:JSON.stringify({collection:selected.id, revision:selected.revision || "", client, workspace:byId("workspace").value.trim()})
+      body:JSON.stringify({collection:selected.id, revision:selected.revision || "", client, workspace:desktop ? "" : byId("workspace").value.trim()})
     });
     const data = await response.json();
     const message = typeof data.message === "string" ? data.message : typeof data.error === "string" ? data.error : "";
-    if (response.ok && data.status === "opened")
+    if (desktop && response.ok && data.status === "prepared" && typeof data.project === "string" && data.project) {
+      setProject(data.project);
+      setStatus(message || "桌面项目已准备，尚未打开客户端。", "success");
+      desktopProject.focus();
+      desktopProject.select();
+    } else if (!desktop && response.ok && data.status === "opened")
       setStatus(message || "客户端已打开。请在新会话中确认技能可用。", "success");
     else if (response.ok && data.status === "preview")
       setStatus(message || "演示完成，未开启真实客户端。");
@@ -159,10 +172,10 @@ async function launch(client) {
     for (const card of collections.children) card.disabled = false;
     byId("workspace").disabled = false;
     syncActions();
-    const button = startButtons.find(button => button.dataset.client === client);
+    const button = startButtons.find(button => button.dataset.client === client && button.classList.contains("desktop-start") === desktop);
     if (document.activeElement === document.body && button && !button.disabled) button.focus();
   }
 }
 byId("close-detail").addEventListener("click", () => closeDetail(true));
-for (const button of startButtons) button.addEventListener("click", () => launch(button.dataset.client));
+for (const button of startButtons) button.addEventListener("click", () => launch(button.dataset.client, button.classList.contains("desktop-start")));
 loadCatalog();

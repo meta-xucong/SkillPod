@@ -72,7 +72,7 @@
         </section>
         <section id="launch-panel" class="launch" aria-labelledby="start-title">
           <h3 id="start-title">选择客户端</h3>
-          <p class="muted">打开后，在新的受管会话里使用集合。客户端可能需要先登录。</p>
+          <p class="muted">命令行可直接打开。使用桌面版时，先准备项目，再在现有客户端打开。</p>
           <details class="workspace">
             <summary>选择工作目录（可选）</summary>
             <label for="workspace">本机目录路径</label>
@@ -82,6 +82,18 @@
           <div class="actions">
             <button type="button" class="start primary" data-client="codex">用 Codex 开始 <span aria-hidden="true">↗</span></button>
             <button type="button" class="start secondary" data-client="claude">用 Claude Code 开始 <span aria-hidden="true">↗</span></button>
+          </div>
+          <details class="workspace desktop-mode">
+            <summary>使用桌面版（需在客户端打开目录）</summary>
+            <p class="muted">不会修改原有项目或客户端全局配置。</p>
+            <div class="actions">
+              <button type="button" class="desktop-start quiet" data-client="codex">准备 Codex 桌面项目</button>
+              <button type="button" class="desktop-start quiet" data-client="claude">准备 Claude 桌面项目</button>
+            </div>
+          </details>
+          <div id="prepared-desktop" class="workspace" hidden>
+            <label for="desktop-project">在桌面客户端打开此目录</label>
+            <input id="desktop-project" type="text" readonly spellcheck="false">
           </div>
           <p class="status" id="launch-status" role="status" aria-live="polite" hidden></p>
         </section>
