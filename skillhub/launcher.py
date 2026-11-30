@@ -54,44 +54,51 @@ def local_config() -> Path:
     return path
 
 
-def config(root: Path) -> tuple[Path, bytes, bytes, str, dict]:
-    _plain(root, directory=True)
-    hub = root / "skill-hub"
-    _plain(hub, directory=True)
-    _plain(hub / "packs", directory=True)
-    trust = local_config()
-    data = parse(small(trust / "trust.json", 16384))
+def read_public_key(name: str) -> bytes:
+    return unb64(small(local_config() / name, 256).decode("ascii").strip(), 32)
+
+
+def config():
+    data = parse(small(local_config() / "trust.json", 16384))
     if not isinstance(data, dict) or set(data) - {"lease_url", "clients"} or not isinstance(data.get("lease_url"), str):
         raise PackError("技能库设置不完整。")
-    clients = data.get("clients", {})
-    if not isinstance(clients, dict) or set(clients) - CLIENTS or not all(
-        isinstance(x, dict) and set(x) == {"path", "sha256"} and isinstance(x["path"], str)
-        and isinstance(x["sha256"], str) and re.fullmatch(r"[0-9a-f]{64}", x["sha256"])
-        for x in clients.values()
-    ):
-        raise PackError("客户端设置不正确。")
-    def key(name):
-        return unb64(small(trust / name, 256).decode("ascii").strip(), 32)
-    return hub, key("issuer.pub"), key("lease.pub"), data["lease_url"], clients
+    return read_public_key("lease.pub"), data["lease_url"], data.get("clients", {})
+
+
+def iter_packs(root: Path):
+    folder = root / "skill-hub" / "packs"
+    for directory in (root, folder.parent, folder):
+        _plain(directory, directory=True)
+    public_key = read_public_key("issuer.pub")
+    budget = 256 * 1024 * 1024
+    files = sorted(folder.glob("*.skillpack"))
+    if len(files) > 64:
+        raise PackError("集合数量超限。")
+    for path in files:
+        size = _plain(path).st_size
+        if size > min(budget, MAX_PACK):
+            raise PackError("集合总大小超限。")
+        budget -= size
+        yield path, Pack.load(path, public_key)
 
 
 def packs(root: Path):
-    hub, public_key, _, _, _ = config(root)
-    budget = 256 * 1024 * 1024
-    files = sorted((hub / "packs").glob("*.skillpack"))
-    if len(files) > 64:
-        raise PackError("集合数量超限。")
     out = {}
-    for path in files:
-        if _plain(path).st_size > min(budget, MAX_PACK):
-            raise PackError("集合总大小超限。")
-        budget -= path.stat().st_size
-        pack = Pack.load(path, public_key)
-        pid = pack.manifest["id"]
+    for path, pack in iter_packs(root):
+        manifest = pack.manifest
+        pid = manifest["id"]
         if pid in out:
             raise PackError("同一技能库中发现重复的集合编号。")
-        out[pid] = (path, pack.digest, pack.manifest)
+        out[pid] = (path, pack.digest, manifest)
     return out
+
+
+def selected_pack(root, pid, digest):
+    pid = identifier(pid)
+    for path, pack in iter_packs(root):
+        if pack.digest == digest and pack.manifest["id"] == pid:
+            return path, pack
+    raise PackError("技能集合已更新或移除，请刷新技能库后重试。")
 
 
 def activation_token() -> str:
@@ -122,9 +129,15 @@ def packaged_command():
 
 
 def client_exe(client: str, root: Path, clients: dict) -> str:
-    if client not in clients:
+    if not isinstance(clients, dict):
+        raise PackError("客户端设置不正确。")
+    entry = clients.get(client)
+    if entry is None:
         raise PackError(f"尚未配置 {CLIENT_NAMES[client]}。请先完成随盘客户端设置。")
-    entry = clients[client]
+    if (not isinstance(entry, dict) or set(entry) != {"path", "sha256"}
+            or not isinstance(entry["path"], str) or not isinstance(entry["sha256"], str)
+            or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])):
+        raise PackError("客户端设置不正确。")
     value = Path(entry["path"])
     if not value.is_absolute():
         resolved = (root / value).resolve(strict=True)
@@ -161,10 +174,8 @@ def authorized_collection(root, pid, client, expected_digest):
         raise PackError("不支持该客户端。")
     if os.name != "nt":
         raise PackError("真实会话需在 Windows 上启动。")
-    selected = packs(root).get(pid)
-    if selected is None or selected[1] != expected_digest:
-        raise PackError("技能集合已更新，请刷新技能库后重试。")
-    if not any(client in item["clients"] for item in selected[2]["skills"]):
+    _, pack = selected_pack(root, pid, expected_digest)
+    if not any(client in item["clients"] for item in pack.manifest["skills"]):
         raise PackError("这个集合尚不支持所选客户端。")
     return device.inspect(root)
 
@@ -187,7 +198,7 @@ def prepare_desktop(root: Path, pid, client, workspace, expected_digest):
     if workspace:
         raise PackError("桌面交接使用独立项目目录，不写入现有项目。")
     probe = authorized_collection(root, pid, client, expected_digest)
-    _, _, lease_pub, url, _ = config(root)
+    lease_pub, url, _ = config()
     bridge, args, env = authorized_bridge(root, pid, client, expected_digest, probe, url, lease_pub)
     # Do not make the credentials directory a parent of a trusted model workspace.
     project_root = local_config().parent / "SkillPodProjects"
@@ -198,7 +209,7 @@ def prepare_desktop(root: Path, pid, client, workspace, expected_digest):
 
 def start_client(root: Path, pid, client, workspace, expected_digest):
     probe = authorized_collection(root, pid, client, expected_digest)
-    _, _, lease_pub, url, clients = config(root)
+    lease_pub, url, clients = config()
     try:
         cwd = (Path(workspace).expanduser() if workspace else Path.home() / "Documents").resolve(strict=True)
     except OSError:
@@ -211,9 +222,8 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
     try:
         argv = client_argv(client, exe, bridge, args, Path(tmp.name) / "mcp.json",
                            bridge_env)
-        env = {k: v for k, v in os.environ.items() if k not in {"AGENT_SKILL_HUB_TOKEN"}}
-        if getattr(sys, "frozen", False):
-            env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+        env = dict(os.environ, **bridge_env)
+        env.pop("AGENT_SKILL_HUB_TOKEN", None)
         child = subprocess.Popen(argv, cwd=cwd, env=env, creationflags=subprocess.CREATE_NEW_CONSOLE)
     except BaseException:
         tmp.cleanup()
@@ -228,37 +238,39 @@ def start_client(root: Path, pid, client, workspace, expected_digest):
 
 def bridge_session(root: Path, collection: str, digest: str, client: str, expected_device: str):
     from .lease import unlock
-    _, pub, lease_pub, url, _ = config(root)
     probe = device.inspect(root)
-    if not hmac.compare_digest(probe.id, expected_device):
+    if probe.id != expected_device:
         raise PackError("启动后 USB 设备发生变化。")
-    path, current, _ = packs(root)[identifier(collection)]
-    if not hmac.compare_digest(current, digest):
-        raise PackError("集合版本变化，请重新开启会话。")
-    pack = Pack.load(path, pub)
-    if pack.digest != digest or not probe.present():
-        raise PackError("集合或 U 盘不再匹配。")
-    grant = unlock(url, activation_token=activation_token(), device_id=probe.id,
-                   pack_digest=pack.digest, public_key=lease_pub)
+    path, pack = selected_pack(root, collection, digest)
+    lease_pub, url, _ = config()
+
+    def request_lease():
+        return unlock(url, activation_token=activation_token(), device_id=probe.id,
+                      pack_digest=pack.digest, public_key=lease_pub)
+
+    grant = request_lease()
+
+    def attached():
+        return probe.present() and path.is_file()
+
+    if not attached():
+        raise PackError("授权期间 U 盘或技能集合已移除。")
+
     def still_present():
         nonlocal grant
-        if not probe.present() or not path.is_file():
-            grant = None
-            return False
-        if grant is None:
+        if not attached():
             return False
         try:
             grant.assert_valid()
+            return True
         except PackError:
-            previous, grant = grant, None
             if device.inspect(root).id != probe.id:
                 return False
-            renewed = unlock(url, activation_token=activation_token(), device_id=probe.id,
-                             pack_digest=pack.digest, public_key=lease_pub)
-            if not hmac.compare_digest(previous.key, renewed.key):
+            renewed = request_lease()
+            if not hmac.compare_digest(grant.key, renewed.key) or not attached():
                 return False
             grant = renewed
-        return probe.present()
+            return True
     mcp.serve(pack, pack.unlock(grant.key), client, guard=still_present)
 
 

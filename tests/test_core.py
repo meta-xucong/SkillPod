@@ -146,7 +146,11 @@ class PackTests(unittest.TestCase):
 
     def test_mcp_session_scope_and_permanent_guard_failure(self):
         enabled = True
-        server = mcp.Bridge(self.pack, self.pack.unlock(self.key), "codex", lambda: enabled)
+        reads = []
+        def guard():
+            reads.append(enabled)
+            return enabled
+        server = mcp.Bridge(self.pack, self.pack.unlock(self.key), "codex", guard)
         def request(method, params=None, n=1):
             obj = {"jsonrpc": "2.0", "method": method}
             if params is not None:
@@ -167,6 +171,7 @@ class PackTests(unittest.TestCase):
         self.assertTrue(request("tools/call", op)["result"]["isError"])
         enabled = True
         self.assertTrue(request("tools/call", op)["result"]["isError"])
+        self.assertEqual(reads, [True, True, True, False])
 
     def test_stdio_json_messages(self):
         steps = [b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}',

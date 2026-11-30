@@ -50,9 +50,9 @@ class Bridge:
             raise PackError("collection session is no longer authorized")
 
     def call(self, params):
-        self.assert_access()
         if self.vault is None:
             raise PackError("collection session is closed")
+        self.assert_access()
         if set(params) - {"name", "arguments", "_meta"}:
             raise PackError("invalid tool parameters")
         name, args = params.get("name"), params.get("arguments", {})

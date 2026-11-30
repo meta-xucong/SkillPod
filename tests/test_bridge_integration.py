@@ -11,7 +11,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from skillhub import launcher, lease, mcp
-from skillhub.core import b64, canonical, create_pack
+from skillhub.core import Pack, PackError, b64, canonical, create_pack
 
 
 class BridgeIntegrationTest(unittest.TestCase):
@@ -21,7 +21,10 @@ class BridgeIntegrationTest(unittest.TestCase):
     def test_real_pack_authority_and_revoked_renewal(self):
         self.check_exchange(revoke=True)
 
-    def check_exchange(self, revoke):
+    def test_detach_during_first_lease_never_starts_plaintext_bridge(self):
+        self.check_exchange(revoke=False, detach_during_grant=True)
+
+    def check_exchange(self, revoke, detach_during_grant=False):
         with tempfile.TemporaryDirectory() as tmp:
             top = Path(tmp)
             root, host = top/"volume", top/"host"
@@ -82,13 +85,30 @@ class BridgeIntegrationTest(unittest.TestCase):
                         dev.online = True
                     opened.append(send(3))
                 def loopback_unlock(*a, **k):
-                    return original_unlock(*a, **k, allow_loopback=True)
+                    grant = original_unlock(*a, **k, allow_loopback=True)
+                    if detach_during_grant:
+                        dev.online = False
+                    return grant
                 try:
-                    with patch.dict(os.environ,{"LOCALAPPDATA":str(host)}), patch.object(launcher.device,"inspect",return_value=dev), patch.object(lease,"unlock",side_effect=loopback_unlock), patch.object(mcp,"serve",side_effect=actual_bridge):
-                        launcher.bridge_session(root,"office",digest,"claude",device_id)
+                    with (patch.dict(os.environ,{"LOCALAPPDATA":str(host)}),
+                          patch.object(launcher.device,"inspect",return_value=dev),
+                          patch.object(lease,"unlock",side_effect=loopback_unlock) as requests,
+                          patch.object(Pack,"load",wraps=Pack.load) as reads,
+                          patch.object(mcp,"serve",side_effect=actual_bridge) as serve):
+                        if detach_during_grant:
+                            with self.assertRaisesRegex(PackError, "授权期间"):
+                                launcher.bridge_session(root,"office",digest,"claude",device_id)
+                            serve.assert_not_called()
+                        else:
+                            launcher.bridge_session(root,"office",digest,"claude",device_id)
+                        reads.assert_called_once()
+                        self.assertEqual(requests.call_count, 2 if revoke else 1)
                 finally:
                     backend.shutdown()
                     worker.join(2)
+                if detach_during_grant:
+                    self.assertEqual(opened, [])
+                    return
                 self.assertFalse(opened[0][0])
                 self.assertIn(sample.decode(),opened[0][1])
                 self.assertEqual([x[0] for x in opened],[False,True,True])

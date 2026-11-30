@@ -11,7 +11,7 @@ from unittest.mock import patch
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from skillhub.core import PackError, b64, create_pack
-from skillhub.launcher import HubServer, client_argv, client_exe, packs
+from skillhub.launcher import HubServer, client_argv, client_exe, config, packs
 
 
 class HttpTests(unittest.TestCase):
@@ -98,15 +98,22 @@ class HttpTests(unittest.TestCase):
             sk = Ed25519PrivateKey.generate()
             pub = sk.public_key().public_bytes_raw()
             (local/"issuer.pub").write_text(b64(pub))
-            (local/"lease.pub").write_text(b64(pub))
-            (local/"trust.json").write_text('{"lease_url":"https://auth.example/v1/unlock"}')
             (volume/"hub.json").write_text('{"lease_url":"https://wrong.example/v1/unlock"}')
             manifest = dict(id="editor",title="剪辑",summary="示例",version="1.0.0",
                             skills=[dict(id="edit",title="剪辑",summary="举例",clients=["codex","claude"])])
             p = volume/"packs"/"something.skillpack"
             p.write_bytes(create_pack(manifest, {"edit":{"SKILL.md": b"encrypted sentinel"}}, sk.private_bytes_raw(), os.urandom(32)))
             with patch.dict(os.environ, {"LOCALAPPDATA":str(local.parent)}):
+                # Browsing needs only the issuer key, no activation or lease settings.
                 self.assertEqual(packs(volume.parent)["editor"][2],manifest)
+                with self.assertRaises(FileNotFoundError):
+                    config()
+                (local/"lease.pub").write_text(b64(pub))
+                (local/"trust.json").write_text('{"lease_url":"https://auth.example/v1/unlock","clients":{"claude":"stale"}}')
+                _, endpoint, clients = config()
+                self.assertEqual(endpoint, "https://auth.example/v1/unlock")
+                with self.assertRaisesRegex(PackError, "客户端设置不正确"):
+                    client_exe("claude", volume.parent, clients)
                 p.write_bytes(p.read_bytes()[:-1] + b"T")
                 with self.assertRaises(PackError):
                     packs(volume.parent)
@@ -129,6 +136,7 @@ class HttpTests(unittest.TestCase):
             exe = root / "codex.exe"
             exe.write_bytes(b"known binary bytes")
             clients = {"codex": {"path": exe.name, "sha256": hashlib.sha256(exe.read_bytes()).hexdigest()}}
+            clients["claude"] = "unconfigured"
             self.assertEqual(Path(client_exe("codex", root.resolve(), clients)), exe.resolve())
             exe.write_bytes(b"replaced")
             with self.assertRaises(PackError):

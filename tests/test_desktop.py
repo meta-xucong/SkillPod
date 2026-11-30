@@ -39,7 +39,7 @@ class DesktopProjectTests(unittest.TestCase):
                     return self.online
             device = Device()
             with (patch.object(launcher, "authorized_collection", return_value=device) as validate,
-                  patch.object(launcher, "config", return_value=(None, None, b"pub", "https://fixture.invalid", {})),
+                  patch.object(launcher, "config", return_value=(b"pub", "https://fixture.invalid", {})),
                   patch.object(launcher, "local_config", return_value=trust),
                   patch.object(launcher, "activation_token", return_value="test-token"),
                   patch.object(lease, "unlock") as unlock):
